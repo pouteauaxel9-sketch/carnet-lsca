@@ -3268,7 +3268,7 @@ const INPUT_DISPATCHERS = [
   { dataAttr: 'liveAction',    module: 'LiveTrainingModule',    actions: ['search', 'save-juggle', 'save-juggle-mobile', 'obj-note'] },
   { dataAttr: 'historyAction', module: 'SessionsHistoryModule', actions: ['edit-juggle', 'set-obj-past', 'set-bilan-note'] },
   { dataAttr: 'weeklyAction',  module: 'WeeklyFocusModule',     actions: ['set-theme', 'set-note', 'edit-item-objective'] },
-  { dataAttr: 'preAction',     module: 'PreSeanceModule',       actions: ['set-contenu', 'set-objectif', 'set-timing', 'set-rappels', 'set-formation'] },
+  { dataAttr: 'preAction',     module: 'PreSeanceModule',       actions: ['set-contenu', 'set-objectif', 'set-timing', 'set-rappels', 'set-formation', 'set-player-slot'] },
 ];
 
 document.addEventListener('input', event => {

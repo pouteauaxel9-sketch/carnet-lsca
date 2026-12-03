@@ -371,6 +371,36 @@
     return null;
   }
 
+  // v8.38.0 : set-player-slot — change la place d'un joueur via dropdown
+  // Valeurs : 'nonplace' (absent, hors présents) · 'pool' (présent non placé) · 'g{gi}t{ti}' (groupe/équipe)
+  function setPlayerSlotFromDropdown(pid, value) {
+    if (!draft) return;
+    if (value === 'nonplace') {
+      // Retirer des présents + nettoyer groupes et pool
+      const idx = draft.presentPids.indexOf(pid);
+      if (idx >= 0) draft.presentPids.splice(idx, 1);
+      removePlayerFromAll(pid);
+    } else if (value === 'pool') {
+      // Marquer présent + dans pool, retirer des groupes
+      if (!draft.presentPids.includes(pid)) draft.presentPids.push(pid);
+      removePlayerFromAll(pid);
+      if (!draft.pool.includes(pid)) draft.pool.push(pid);
+    } else {
+      // Format g{gi}t{ti}
+      const m = String(value).match(/^g(\d+)t(\d+)$/);
+      if (!m) return;
+      const gi = parseInt(m[1], 10);
+      const ti = parseInt(m[2], 10);
+      const g = draft.groupes[gi];
+      if (!g || !g.teams[ti]) return;
+      if (!draft.presentPids.includes(pid)) draft.presentPids.push(pid);
+      removePlayerFromAll(pid);
+      g.teams[ti].push(pid);
+    }
+    persistDraft();
+    renderEditor();
+  }
+
   // v8.37.0 : activer / désactiver une équipe pour le mode clic-rapide
   function setActiveSlot(gi, ti) {
     if (activeSlot && activeSlot.gi === gi && activeSlot.ti === ti) {
@@ -681,7 +711,8 @@
                             data-pre-action="filter-team" data-team="__none__" title="Joueurs sans équipe renseignée">Sans équipe</button>
                   </div>`;
               })()}
-              <div class="ps-presents-chips">
+              <!-- v8.38.0 : liste joueurs avec dropdown rapide (option 3) -->
+              <div class="ps-players-fast-list">
                 ${(() => {
                   const all = sortedPlayers(draft.cat);
                   const filtered = teamFilter === '' ? all
@@ -690,28 +721,44 @@
                   if (!filtered.length) {
                     return `<div class="ps-pool-empty">Aucun joueur dans ce filtre.</div>`;
                   }
+                  // Build options du dropdown : 1 par (groupe, équipe)
+                  const slotOptions = [];
+                  draft.groupes.forEach((g, gi) => {
+                    [0, 1].forEach(ti => {
+                      slotOptions.push({ gi, ti });
+                    });
+                  });
                   return filtered.map(pid => {
                     const present = draft.presentPids.includes(pid);
-                    // v8.37.3 : couleur par GROUPE (G1/G2/G3...), lettre A/B pour l'équipe.
                     const slot = present ? findPlayerSlot(pid) : null;
-                    let slotCls = '';
-                    let slotBadge = '';
-                    let slotStyle = '';
+                    const selectVal = slot ? `g${slot.gi}t${slot.ti}` : (present ? 'pool' : 'nonplace');
+                    let bgStyle = '';
+                    let borderStyle = '';
                     if (slot) {
                       const groupC = GROUP_COLORS[slot.gi % GROUP_COLORS.length];
-                      const teamLetter = slot.ti === 0 ? 'A' : 'B';
-                      slotCls = 'ps-present-chip-assigned';
-                      slotBadge = `<span class="ps-chip-slot" style="background:${groupC.bg};color:${groupC.text}">G${slot.gi + 1}${teamLetter}</span>`;
-                      slotStyle = `border-left:4px solid ${groupC.bg};background:${groupC.soft};`;
+                      bgStyle = `background:${groupC.soft};`;
+                      borderStyle = `border-left:4px solid ${groupC.bg};`;
                     } else if (present) {
-                      slotCls = 'ps-present-chip-pool';
-                      slotStyle = 'border-left:3px solid #94a3b8;';
+                      borderStyle = 'border-left:3px solid #94a3b8;';
                     }
-                    return `<button class="ps-present-chip ${present ? 'on' : ''} ${slotCls}" type="button"
-                            style="${slotStyle}"
-                            data-pre-action="toggle-present" data-pid="${h(pid)}">
-                      ${present ? '✓' : '☐'} ${h(playerLabel(pid, draft.cat))}${slotBadge}
-                    </button>`;
+                    const absBtnTitle = present ? 'Marquer absent' : 'Marquer présent';
+                    const absBtnIcon = present ? '❌' : '☐';
+                    return `
+                      <div class="ps-player-row ${present ? 'is-present' : ''}" style="${bgStyle}${borderStyle}">
+                        <span class="ps-player-name">${h(playerLabel(pid, draft.cat))}</span>
+                        <select class="ps-player-slot-sel ${slot ? 'sel-g' + slot.gi : ''}"
+                                data-pre-action="set-player-slot" data-pid="${h(pid)}">
+                          <option value="nonplace" ${selectVal === 'nonplace' ? 'selected' : ''}>— Absent</option>
+                          <option value="pool" ${selectVal === 'pool' ? 'selected' : ''}>👥 Présent (pool)</option>
+                          ${slotOptions.map(o => {
+                            const label = `G${o.gi + 1}·${o.ti === 0 ? 'A' : 'B'}`;
+                            const key = `g${o.gi}t${o.ti}`;
+                            return `<option value="${key}" ${selectVal === key ? 'selected' : ''}>${label}</option>`;
+                          }).join('')}
+                        </select>
+                        <button class="ps-player-abs-btn" type="button" title="${absBtnTitle}"
+                                data-pre-action="toggle-present" data-pid="${h(pid)}">${absBtnIcon}</button>
+                      </div>`;
                   }).join('');
                 })()}
               </div>
@@ -909,6 +956,11 @@
     if (a === 'by-team') { applyByTeam(); return true; }
     if (a === 'reuse-last') { applyReuseLast(); return true; }
     if (a === 'toggle-present') { togglePresent(el.dataset.pid); return true; }
+    if (a === 'set-player-slot') {
+      // v8.38.0 : dropdown rapide — change le groupe/équipe ou l'absence d'un joueur
+      setPlayerSlotFromDropdown(el.dataset.pid, el.value);
+      return true;
+    }
     if (a === 'set-active-slot') {
       // v8.37.0 : clic sur une Équipe (A ou B) d'un groupe = l'active pour placer les joueurs
       // On évite la propagation si on clic sur un chip joueur à l'intérieur
