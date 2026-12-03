@@ -1527,8 +1527,16 @@ function renderPlayerView() {
   if (state.selSection === 'profil') body = profileBody(pid);
   else body = window.SeanceModule?.renderBody?.(pid) ?? '<p>Module séances non chargé.</p>';
 
+  // v8.42.0 : breadcrumb Fiche joueur
+  const bcCrumbs = [
+    { label: '🏠 Accueil', action: 'set-view', data: { view: 'dashboard' } },
+    { label: '👥 ' + (CAT_LABELS[state.cat] || state.cat).toUpperCase(), action: 'back-to-category' },
+    { label: h(displayName) },
+  ];
+
   return `
     <div class="profile-card" style="--player-accent:${profileTone}">
+      ${renderBreadcrumb(bcCrumbs)}
       <div class="profile-hero">
         <div class="hero-photo-wrap">
           <div class="hero-photo">${prof.photo ? `<img src="${prof.photo}" alt="${h(displayName)}">` : `<div class="hero-photo-hint">Ajouter une photo du joueur</div>`}</div>
@@ -1640,6 +1648,27 @@ function renderPlayerEmptyState() {
   `;
 }
 
+// v8.42.0 : breadcrumb central pour toutes les vues imbriquées.
+// Chaque item est { label, action, data } où action est un data-action existant.
+// Le dernier item est le "current" (non cliquable, en gras).
+function renderBreadcrumb(items) {
+  if (!Array.isArray(items) || items.length === 0) return '';
+  const parts = items.map((item, i) => {
+    const isLast = i === items.length - 1;
+    if (isLast || !item.action) {
+      return '<span class="breadcrumb-current">' + h(item.label) + '</span>';
+    }
+    const dataAttrs = Object.entries(item.data || {})
+      .map(([k, v]) => 'data-' + k + '="' + h(v) + '"').join(' ');
+    return '<button class="breadcrumb-link" type="button" data-action="' + h(item.action) + '" ' + dataAttrs + '>' +
+             h(item.label) +
+           '</button>';
+  });
+  return '<nav class="breadcrumb" aria-label="Fil d\'Ariane">' +
+           parts.join('<span class="breadcrumb-sep">›</span>') +
+         '</nav>';
+}
+
 function renderBilansMegaView() {
   // v8.11.0 : onglets Analyses + Direction retirés (modules morts : AdvancedStats, Transverse, Directeur)
   const sub = state.bilansTab || 'equipes';
@@ -1663,8 +1692,22 @@ function renderBilansMegaView() {
     body = window.SessionsHistoryModule?.renderBody?.(cat) || '<p>Module Séances non chargé.</p>';
   }
 
+  // v8.42.0 : breadcrumb Bilans › (Équipes | Séances) › [équipe sélectionnée]
+  const crumbs = [
+    { label: '🏠 Accueil', action: 'set-view', data: { view: 'dashboard' } },
+    { label: '📊 Bilans ' + catLabel },
+  ];
+  if (effectiveSub === 'equipes' && state.selTeam) {
+    crumbs[1] = { label: '📊 Bilans ' + catLabel, action: 'back-teams' };
+    crumbs.push({ label: '🏆 ' + state.selTeam });
+  } else if (effectiveSub === 'seances' && state.historySessionDate) {
+    crumbs[1] = { label: '📊 Bilans ' + catLabel, action: 'set-bilans-tab', data: { tab: 'seances' } };
+    crumbs.push({ label: '📝 Séance ' + state.historySessionDate });
+  }
+
   return `
     <div class="bilans-shell">
+      ${renderBreadcrumb(crumbs)}
       <header class="bilans-head">
         <div>
           <h1 class="bilans-title">Bilans <span class="bilans-cat">${h(catLabel)}</span></h1>

@@ -10539,6 +10539,56 @@ body.season-transition-active { overflow: hidden; }
   animation: pulse-active 1.5s ease-in-out infinite;
 }
 
+/* v8.42.0 : breadcrumb central pour vues imbriquées */
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px;
+  margin: 0 0 10px;
+  background: rgba(255,255,255,0.6);
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.breadcrumb-link {
+  background: none;
+  border: none;
+  color: #185fa5;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  transition: all 0.1s;
+}
+
+.breadcrumb-link:hover {
+  background: #eff6ff;
+  color: #0c447c;
+}
+
+.breadcrumb-current {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.breadcrumb-sep {
+  color: #cbd5e1;
+  font-size: 15px;
+  font-weight: 400;
+}
+
+@media (max-width: 640px) {
+  .breadcrumb {
+    font-size: 12px;
+    padding: 6px 10px;
+  }
+}
+
 /* v8.38.0 : liste rapide joueurs avec dropdown groupe + bouton absent */
 .ps-players-fast-list {
   display: grid;
