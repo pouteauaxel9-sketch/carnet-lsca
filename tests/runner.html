@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Tests — P'tits Verts</title>
+<style>
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', monospace;
+    background: #0f172a; color: #e2e8f0;
+    padding: 20px; max-width: 1000px; margin: 0 auto;
+  }
+  h1 { color: #10b981; font-size: 22px; margin-bottom: 8px; }
+  h2 { color: #0891b2; font-size: 16px; margin: 20px 0 8px; border-bottom: 1px solid #334155; padding-bottom: 4px; }
+  .summary {
+    background: #1e293b; padding: 14px; border-radius: 10px;
+    margin-bottom: 20px; font-size: 14px;
+  }
+  .summary.pass { border-left: 4px solid #10b981; }
+  .summary.fail { border-left: 4px solid #ef4444; }
+  .case { padding: 6px 12px; border-left: 3px solid #334155; margin: 4px 0; font-size: 13px; background: #1e293b; border-radius: 4px; }
+  .case.pass { border-left-color: #10b981; }
+  .case.fail { border-left-color: #ef4444; background: #431a1a; }
+  .case.fail .err { color: #fca5a5; font-size: 12px; margin-top: 4px; }
+  .tag { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 700; margin-right: 6px; }
+  .tag.pass { background: #065f46; color: white; }
+  .tag.fail { background: #991b1b; color: white; }
+  .run-btn {
+    background: #10b981; color: white; border: none;
+    padding: 10px 20px; border-radius: 8px; font-weight: 700;
+    cursor: pointer; font-size: 14px; margin-bottom: 16px;
+  }
+  .run-btn:hover { background: #059669; }
+  code { background: #0f172a; padding: 1px 4px; border-radius: 3px; color: #fbbf24; }
+</style>
+</head>
+<body>
+
+<h1>🧪 Tests unitaires — P'tits Verts</h1>
+<p style="color:#94a3b8;font-size:13px">
+  Harnais minimaliste pour attraper les régressions sur les fonctions critiques.
+  Chaque test = 1 bug déjà vécu qu'on ne veut pas revivre.
+</p>
+
+<button class="run-btn" onclick="runAll()">▶ Lancer tous les tests</button>
+
+<div id="summary" class="summary">En attente — clique "Lancer"</div>
+<div id="results"></div>
+
+<script>
+/* ═══════════════════════════════════════════════════════════
+   HARNAIS MINIMAL — describe / it / expect
+   ═══════════════════════════════════════════════════════════ */
+
+const _tests = []; // { suite, name, fn }
+let _currentSuite = '';
+
+function describe(name, fn) {
+  _currentSuite = name;
+  fn();
+  _currentSuite = '';
+}
+function it(name, fn) {
+  _tests.push({ suite: _currentSuite, name, fn });
+}
+function expect(actual) {
+  return {
+    toBe(expected) {
+      if (actual !== expected) throw new Error('Expected ' + JSON.stringify(expected) + ', got ' + JSON.stringify(actual));
+    },
+    toEqual(expected) {
+      if (JSON.stringify(actual) !== JSON.stringify(expected))
+        throw new Error('Expected ' + JSON.stringify(expected) + ', got ' + JSON.stringify(actual));
+    },
+    toBeNull() { if (actual !== null) throw new Error('Expected null, got ' + JSON.stringify(actual)); },
+    toBeTruthy() { if (!actual) throw new Error('Expected truthy, got ' + JSON.stringify(actual)); },
+    toBeFalsy() { if (actual) throw new Error('Expected falsy, got ' + JSON.stringify(actual)); },
+    toContain(item) {
+      if (!Array.isArray(actual) && typeof actual !== 'string') throw new Error('Not an array/string');
+      if (!actual.includes(item)) throw new Error('Expected to contain ' + JSON.stringify(item));
+    },
+  };
+}
+
+function runAll() {
+  const results = [];
+  let pass = 0, fail = 0;
+  for (const t of _tests) {
+    try {
+      t.fn();
+      results.push({ ...t, passed: true });
+      pass++;
+    } catch (e) {
+      results.push({ ...t, passed: false, error: e.message });
+      fail++;
+    }
+  }
+  render(results, pass, fail);
+}
+
+function render(results, pass, fail) {
+  const summary = document.getElementById('summary');
+  summary.className = 'summary ' + (fail === 0 ? 'pass' : 'fail');
+  summary.innerHTML = fail === 0
+    ? `✅ <strong>${pass} tests passés</strong> sur ${pass} — tout OK`
+    : `❌ <strong>${fail} échec${fail > 1 ? 's' : ''}</strong> sur ${pass + fail} tests (${pass} OK)`;
+
+  const container = document.getElementById('results');
+  const bySuite = {};
+  results.forEach(r => { if (!bySuite[r.suite]) bySuite[r.suite] = []; bySuite[r.suite].push(r); });
+
+  container.innerHTML = Object.keys(bySuite).map(suite => {
+    const rs = bySuite[suite];
+    return '<h2>' + suite + '</h2>' + rs.map(r =>
+      '<div class="case ' + (r.passed ? 'pass' : 'fail') + '">' +
+        '<span class="tag ' + (r.passed ? 'pass' : 'fail') + '">' + (r.passed ? 'PASS' : 'FAIL') + '</span>' +
+        r.name +
+        (r.error ? '<div class="err">↳ ' + r.error + '</div>' : '') +
+      '</div>'
+    ).join('');
+  }).join('');
+}
+
+/* ═══════════════════════════════════════════════════════════
+   FONCTIONS À TESTER (copies simplifiées des vraies)
+   Mettre à jour en même temps que le code source !
+   ═══════════════════════════════════════════════════════════ */
+
+// ── parseUrl : copie v8.22.0 de fff-api.js / scrape-fff-standings.js ──
+function parseUrl(url) {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    // Format 1 : query string
+    const id    = parseInt(u.searchParams.get('id'), 10);
+    const phase = parseInt(u.searchParams.get('phase'), 10);
+    const poule = parseInt(u.searchParams.get('poule'), 10);
+    if (id && phase && poule) {
+      return { competId: id, phaseId: phase, pouleId: poule };
+    }
+    // Format 2 : path
+    const m = u.pathname.match(/\/competition\/engagement\/(\d+)[^/]*\/phase\/(\d+)\/(\d+)/i);
+    if (m) {
+      return { competId: parseInt(m[1], 10), phaseId: parseInt(m[2], 10), pouleId: parseInt(m[3], 10) };
+    }
+    return null;
+  } catch { return null; }
+}
+
+// ── mapCategory : copie v8.9.1 de import-licences.js ──
+function mapCategory(fffLabel) {
+  const label = String(fffLabel || '');
+  const m = label.match(/U\s*(\d{1,2})/i);
+  if (m) {
+    const n = parseInt(m[1], 10);
+    if (n <= 7)  return 'u7';
+    if (n <= 9)  return 'u9';
+    if (n <= 11) return 'u11';
+    if (n <= 13) return 'u13';
+    if (n <= 15) return 'u15';
+    if (n <= 17) return 'u17';
+    if (n <= 19) return 'u18';
+    return 'seniors';
+  }
+  if (/senior|v[ée]t[ée]ran|libre|adulte/i.test(label)) return 'seniors';
+  return null;
+}
+
+// ── aggregatePhasesForTeam : simplifié de teamSummary v8.35 ──
+// Prend un objet standingsJson { teams: { teamKey: { phases: { label: { standings: [...] } } } } }
+// et un critère "notre équipe" (regex). Retourne { played, won, draw, lost, gf, ga }.
+function aggregatePhasesForTeam(scrapedJson, teamKey, ourTeamRegex) {
+  const entry = scrapedJson?.teams?.[teamKey];
+  const out = { played: 0, won: 0, draw: 0, lost: 0, gf: 0, ga: 0 };
+  if (!entry) return out;
+  const findOurRow = (standings) => {
+    if (!Array.isArray(standings)) return null;
+    return standings.find(r => ourTeamRegex.test(r.team || ''));
+  };
+  if (entry.phases) {
+    Object.keys(entry.phases).forEach(label => {
+      const row = findOurRow(entry.phases[label]?.standings);
+      if (row) {
+        out.played += row.played || 0;
+        out.won += row.won || 0;
+        out.draw += row.draw || 0;
+        out.lost += row.lost || 0;
+        out.gf += row.goalsFor || 0;
+        out.ga += row.goalsAgst || 0;
+      }
+    });
+  } else if (entry.standings) {
+    const row = findOurRow(entry.standings);
+    if (row) {
+      out.played = row.played || 0;
+      out.won = row.won || 0;
+      out.draw = row.draw || 0;
+      out.lost = row.lost || 0;
+      out.gf = row.goalsFor || 0;
+      out.ga = row.goalsAgst || 0;
+    }
+  }
+  return out;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   TESTS
+   ═══════════════════════════════════════════════════════════ */
+
+// ── Suite 1 : parseUrl (le bug Phase 2 FFF) ──
+describe('parseUrl() — supporte les 2 formats FFF', () => {
+  it('format mayenne (query string) → extrait id/phase/poule', () => {
+    const r = parseUrl('https://mayenne.fff.fr/competitions?tab=ranking&id=450413&phase=1&poule=3&type=ch');
+    expect(r).toEqual({ competId: 450413, phaseId: 1, pouleId: 3 });
+  });
+
+  it('format epreuves (path) → extrait id/phase/poule', () => {
+    const r = parseUrl('https://epreuves.fff.fr/competition/engagement/460501-u13-division-1-elite/phase/1/1/accueil');
+    expect(r).toEqual({ competId: 460501, phaseId: 1, pouleId: 1 });
+  });
+
+  it('format epreuves avec phase 2 → extrait phase=2', () => {
+    const r = parseUrl('https://epreuves.fff.fr/competition/engagement/450427-u13-division-2/phase/2/2/resultats-et-calendrier');
+    expect(r).toEqual({ competId: 450427, phaseId: 2, pouleId: 2 });
+  });
+
+  it('URL vide → null', () => {
+    expect(parseUrl('')).toBeNull();
+    expect(parseUrl(null)).toBeNull();
+  });
+
+  it('URL invalide (pas HTTP) → null', () => {
+    expect(parseUrl('pas-une-url')).toBeNull();
+  });
+
+  it('URL sans params ni path matchant → null', () => {
+    expect(parseUrl('https://example.com/no-params')).toBeNull();
+  });
+});
+
+// ── Suite 2 : mapCategory (l'import PDF licences) ──
+describe('mapCategory() — mapping label FFF → catégorie app', () => {
+  it('U7 → u7', () => { expect(mapCategory('U7')).toBe('u7'); });
+  it('U6/U7 → u7', () => { expect(mapCategory('U6/U7 (- 7 ans)')).toBe('u7'); });
+  it('U11 → u11', () => { expect(mapCategory('U11 (- 11 ans)')).toBe('u11'); });
+  it('U13 → u13', () => { expect(mapCategory('Libre / U13')).toBe('u13'); });
+  it('U15 → u15', () => { expect(mapCategory('U15')).toBe('u15'); });
+  it('U18 → u18', () => { expect(mapCategory('U18 Masculin')).toBe('u18'); });
+  it('U19 → u18 (bucket U18)', () => { expect(mapCategory('U19')).toBe('u18'); });
+  it('U20+ → seniors', () => { expect(mapCategory('U20')).toBe('seniors'); });
+  it('Senior libre → seniors', () => { expect(mapCategory('Libre Senior')).toBe('seniors'); });
+  it('Vétéran → seniors', () => { expect(mapCategory('Vétéran')).toBe('seniors'); });
+  it('Label sans match → null', () => { expect(mapCategory('Loisir')).toBeNull(); });
+  it('Label vide → null', () => { expect(mapCategory('')).toBeNull(); });
+});
+
+// ── Suite 3 : agrégation stats équipe multi-phases (le bug U13 B/C/D à 0) ──
+describe('aggregatePhasesForTeam() — cumule Phase 1 + Phase 2', () => {
+  const mockJson = {
+    teams: {
+      u13a: {
+        phases: {
+          'Phase 1': { standings: [{ team: 'GJ LSCA LOUVERNE', played: 10, won: 7, draw: 2, lost: 1, goalsFor: 50, goalsAgst: 15 }] },
+          'Phase 2 - D1 Elite': { standings: [{ team: 'GJ LSCA LOUVERNE', played: 3, won: 2, draw: 0, lost: 1, goalsFor: 12, goalsAgst: 10 }] },
+        }
+      },
+      u13b: {
+        phases: {
+          'Phase 1': { standings: [{ team: 'GJ LSCA LOUVERNE 2', played: 8, won: 5, draw: 1, lost: 2, goalsFor: 40, goalsAgst: 20 }] },
+        }
+      },
+      u13d: {
+        phases: {
+          'Phase 2 - D3': { standings: [{ team: 'GJ LSCA LOUVERNE 4', played: 5, won: 2, draw: 1, lost: 2, goalsFor: 18, goalsAgst: 22 }] },
+        }
+      },
+      empty: { phases: {} }
+    }
+  };
+
+  it('U13 A : cumule P1 + P2 (10+3 joués, 7+2 won)', () => {
+    const r = aggregatePhasesForTeam(mockJson, 'u13a', /lsca|louverne/i);
+    expect(r.played).toBe(13);
+    expect(r.won).toBe(9);
+    expect(r.draw).toBe(2);
+    expect(r.lost).toBe(2);
+    expect(r.gf).toBe(62);
+    expect(r.ga).toBe(25);
+  });
+
+  it('U13 B : phase 1 uniquement (pas de P2)', () => {
+    const r = aggregatePhasesForTeam(mockJson, 'u13b', /lsca|louverne/i);
+    expect(r.played).toBe(8);
+    expect(r.won).toBe(5);
+  });
+
+  it('U13 D : phase 2 uniquement (pas de P1) — le bug qu\'on a corrigé', () => {
+    const r = aggregatePhasesForTeam(mockJson, 'u13d', /lsca|louverne/i);
+    expect(r.played).toBe(5);
+    expect(r.won).toBe(2);
+    expect(r.gf).toBe(18);
+  });
+
+  it('Équipe inconnue → tout à 0 (pas d\'erreur)', () => {
+    const r = aggregatePhasesForTeam(mockJson, 'u15a', /lsca|louverne/i);
+    expect(r.played).toBe(0);
+    expect(r.won).toBe(0);
+  });
+
+  it('Phases vides → tout à 0', () => {
+    const r = aggregatePhasesForTeam(mockJson, 'empty', /lsca|louverne/i);
+    expect(r.played).toBe(0);
+  });
+
+  it('JSON null → tout à 0 (pas de crash)', () => {
+    const r = aggregatePhasesForTeam(null, 'u13a', /lsca|louverne/i);
+    expect(r.played).toBe(0);
+  });
+});
+
+// Auto-run au chargement pour voir le résultat tout de suite
+runAll();
+</script>
+
+</body>
+</html>
