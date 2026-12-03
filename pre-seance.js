@@ -764,14 +764,9 @@
               </div>
             </section>
 
-            <!-- Pool des joueurs présents non affectés -->
-            <section class="ps-pool-section" data-drop-zone="pool">
-              <h4>Non affectés à un groupe <span class="ps-pool-count">(${draft.pool.length}/${draft.presentPids.length})</span></h4>
-              <div class="ps-pool-chips">
-                ${draft.pool.map(pid => renderDraggableChip(pid, 'pool')).join('') ||
-                  '<div class="ps-pool-empty">✓ Tous les présents sont affectés</div>'}
-              </div>
-            </section>
+            <!-- v8.38.1 : section "Pool non affectés" retirée - redondante avec le dropdown
+                 par joueur (option "👥 Présent (pool)"). Les joueurs non affectés restent
+                 visibles dans la liste principale avec le dropdown correspondant. -->
 
             <!-- Grille des groupes -->
             <section class="ps-groups-section">
