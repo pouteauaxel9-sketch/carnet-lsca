@@ -22,7 +22,7 @@
  *  - APIs externes : network-only
  */
 
-const CACHE_VERSION = 'v8.38.1-preseance-pool-section-retiree';
+const CACHE_VERSION = 'v8.39.0-error-log-automatique';
 const STATIC_CACHE  = 'cfb-static-'  + CACHE_VERSION;
 const RUNTIME_CACHE = 'cfb-runtime-' + CACHE_VERSION;
 
@@ -30,6 +30,7 @@ const STATIC_ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './error-log.js',
   './app.js',
   './auth-local.js',
   // evaluation-seance.js supprimé v8.15.0
