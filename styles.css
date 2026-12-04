@@ -12149,3 +12149,62 @@ body.season-transition-active { overflow: hidden; }
   .live-overlay-mobile .live-shell-mobile { display: flex; /* reste actif si classe forcée */ }
 }
 
+
+/* v8.50.0 : Plan de saison pédagogique (season-plan.js) */
+.sp-modal-box { max-width: 1000px; max-height: 92vh; display: flex; flex-direction: column; }
+.sp-body { padding: 16px 20px; overflow-y: auto; flex: 1; }
+.sp-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 18px; }
+.sp-stat { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+.sp-stat.good { border-left: 4px solid #16a34a; }
+.sp-stat.warn { border-left: 4px solid #f97316; background: #fff7ed; }
+.sp-stat-val { font-size: 22px; font-weight: 700; color: #0f172a; }
+.sp-stat-lbl { font-size: 11px; color: #64748b; }
+.sp-section { margin-bottom: 20px; }
+.sp-section-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.sp-section-head h4 { margin: 0; }
+.sp-legend { display: flex; align-items: center; gap: 4px; font-size: 11px; color: #64748b; }
+.sp-legend .sp-cell { display: inline-block; width: 14px; height: 14px; border-radius: 3px; padding: 0; margin-left: 6px; }
+.sp-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid #e2e8f0; border-radius: 10px; }
+.sp-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.sp-table th { background: #f1f5f9; color: #475569; font-weight: 600; padding: 6px 4px; text-align: center; white-space: nowrap; }
+.sp-table th:first-child { text-align: left; padding-left: 10px; }
+.sp-table td { border-top: 1px solid #f1f5f9; padding: 4px; text-align: center; }
+.sp-phase-row td { background: #f8fafc; text-align: left; font-weight: 700; color: #0f172a; padding: 6px 10px; font-size: 12px; }
+.sp-princ { text-align: left !important; padding-left: 10px !important; min-width: 220px; }
+.sp-num { display: inline-block; min-width: 24px; font-weight: 700; color: #185fa5; }
+.sp-princ-lbl { color: #334155; }
+.sp-pri { font-size: 12px; }
+.sp-cell { width: 34px; min-width: 30px; height: 26px; color: #14532d; font-weight: 700; border-radius: 4px; }
+.sp-heat-1 { background: #dcfce7; }
+.sp-heat-2 { background: #86efac; }
+.sp-heat-3 { background: #22c55e; color: #fff; }
+.sp-planned { box-shadow: inset 0 0 0 2px #185fa5; }
+.sp-total { white-space: nowrap; }
+.sp-flag { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 8px; margin-left: 4px; }
+.sp-flag-red { background: #fee2e2; color: #b91c1c; }
+.sp-flag-orange { background: #ffedd5; color: #c2410c; }
+.sp-hint { font-size: 11px; color: #94a3b8; margin-top: 6px; }
+.sp-muted { font-size: 12px; color: #94a3b8; }
+.sp-cycle { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; background: #fff; }
+.sp-cycle.is-current { border-color: #185fa5; box-shadow: 0 0 0 2px rgba(24,95,165,0.12); }
+.sp-cycle-head { display: flex; justify-content: space-between; gap: 10px; }
+.sp-cycle-dates { font-size: 12px; color: #64748b; }
+.sp-cycle-now { display: inline-block; margin-left: 6px; font-size: 10px; font-weight: 700; background: #185fa5; color: #fff; padding: 1px 7px; border-radius: 8px; }
+.sp-cycle-actions { display: flex; gap: 4px; }
+.sp-cycle-princ { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; }
+.sp-cycle-note { font-size: 12px; color: #475569; margin-top: 6px; white-space: pre-wrap; }
+.sp-chip { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; }
+.sp-chip.ok { background: #dcfce7; color: #166534; }
+.sp-chip.todo { background: #fee2e2; color: #b91c1c; }
+.sp-chip.extra { background: #f1f5f9; color: #475569; }
+.sp-princ-pickers { display: flex; flex-direction: column; gap: 4px; }
+.sp-princ-picker { text-align: left; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 10px; font-size: 13px; cursor: pointer; color: #334155; }
+.sp-princ-picker.on { background: #eff6ff; border-color: #185fa5; color: #0c447c; }
+.ps-principe-planned { display: inline-block; font-size: 10px; font-weight: 700; background: #eff6ff; color: #185fa5; border-radius: 8px; padding: 0 6px; margin-left: 4px; }
+@media (max-width: 640px) {
+  .sp-summary { grid-template-columns: repeat(2, 1fr); }
+  .sp-body { padding: 12px; }
+  .sp-princ { min-width: 160px; }
+}
+
+#season-plan-root .modal-overlay { z-index: 5000; } /* au-dessus de la Fiche pré-séance */

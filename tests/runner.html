@@ -46,6 +46,9 @@
 <div id="summary" class="summary">En attente — clique "Lancer"</div>
 <div id="results"></div>
 
+<!-- v8.50.0 : vrais modules chargés (pas de copie) -->
+<script src="../app-config.js"></script>
+<script src="../season-plan.js"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════
    HARNAIS MINIMAL — describe / it / expect
@@ -314,6 +317,82 @@ describe('aggregatePhasesForTeam() — cumule Phase 1 + Phase 2', () => {
   it('JSON null → tout à 0 (pas de crash)', () => {
     const r = aggregatePhasesForTeam(null, 'u13a', /lsca|louverne/i);
     expect(r.played).toBe(0);
+  });
+});
+
+// ── Suite 4 : Plan de saison (v8.50.0) — module réel season-plan.js ──
+describe('SeasonPlanModule — saison, agrégation, principes pré-séance', () => {
+  const SP = window.SeasonPlanModule;
+
+  it('seasonOfDate : nov → saison en cours, mars → saison commencée l\'an d\'avant', () => {
+    expect(SP.seasonOfDate('2026-11-12')).toBe('2026-2027');
+    expect(SP.seasonOfDate('2027-03-01')).toBe('2026-2027');
+    expect(SP.seasonOfDate('2026-08-01')).toBe('2026-2027');
+    expect(SP.seasonOfDate('2026-07-31')).toBe('2025-2026');
+  });
+
+  it('seasonBounds : 1er août → 31 juillet', () => {
+    expect(SP.seasonBounds('2026-2027')).toEqual({ start: '2026-08-01', end: '2027-07-31' });
+  });
+
+  const store = {
+    u13: {
+      '2026-09-10': { preparation: { selectedPrincipleNums: [5, 8], exercises: ['exA'] } },
+      '2026-09-17': { preparation: { selectedPrincipleNums: [], exercises: ['exB', 'deleted'] } },
+      '2026-10-01': { preparation: { selectedPrincipleNums: [8] }, objectives: [{ principleNum: 1 }] },
+      '2026-10-08': { preparation: { selectedPrincipleNums: [] } },
+      '2026-06-01': { preparation: { selectedPrincipleNums: [5] } }, // saison précédente
+    },
+  };
+  const exs = { exA: { principes: [8, 4] }, exB: { principes: [12, 15, 2] } };
+  const lookup = id => exs[id] || null;
+
+  it('compte 1 fois par séance (principe coché + même principe via exo)', () => {
+    const r = SP.aggregate(store, lookup, 'u13', '2026-2027');
+    expect(r.rows[8].count).toBe(2);
+    expect(r.rows[4].count).toBe(1);
+  });
+
+  it('ignore les numéros hors 1-9 (exos seed #12, #15) et les exos supprimés', () => {
+    const r = SP.aggregate(store, lookup, 'u13', '2026-2027');
+    expect(r.rows[2].count).toBe(1);
+    expect(r.rows[12]).toBe(undefined);
+  });
+
+  it('filtre sur la saison + compte les séances sans principe', () => {
+    const r = SP.aggregate(store, lookup, 'u13', '2026-2027');
+    expect(r.sessionsCount).toBe(4);
+    expect(r.sessionsWithPrinciple).toBe(3);
+    expect(r.rows[5].count).toBe(1);
+  });
+
+  it('objectifs Mode Terrain + répartition par mois', () => {
+    const r = SP.aggregate(store, lookup, 'u13', '2026-2027');
+    expect(r.rows[1].count).toBe(1);
+    expect(r.rows[8].byMonth).toEqual({ '09': 1, '10': 1 });
+  });
+
+  it('store vide / catégorie absente → pas de crash', () => {
+    const r = SP.aggregate({}, null, 'u11', '2026-2027');
+    expect(r.sessionsCount).toBe(0);
+    expect(r.rows[1].count).toBe(0);
+  });
+
+  it('getPrinciplesForDate : 9 principes, cycle en cours en tête', () => {
+    const prev = window.appState;
+    window.appState = { data: { _seasonPlan: { '2026-2027': { u13: { cycles: [
+      { id: 'c1', label: 'Cycle 1', start: '2026-09-01', end: '2026-10-15', principes: [8, 5] },
+    ] } } } } };
+    try {
+      const items = SP.getPrinciplesForDate('u13', '2026-09-20');
+      expect(items.length).toBe(9);
+      expect(items.slice(0, 2).map(i => i.principleNum)).toEqual([5, 8]);
+      expect(items[0].planned).toBe(true);
+      expect(items[2].planned).toBe(false);
+      const hors = SP.getPrinciplesForDate('u13', '2026-12-01');
+      expect(hors[0].principleNum).toBe(1);
+      expect(hors.some(i => i.planned)).toBe(false);
+    } finally { window.appState = prev; }
   });
 });
 

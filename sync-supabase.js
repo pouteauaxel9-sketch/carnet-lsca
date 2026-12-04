@@ -240,13 +240,16 @@
     try { localState = JSON.parse(localStorage.getItem('cfb6_state') || 'null'); }
     catch { localState = null; }
     if (!localState || typeof localState !== 'object') return remoteState;
-    const PRESERVE_KEYS = ['_exercises'];
+    // v8.50.0 : + _seasonPlan (objet, pas tableau)
+    const PRESERVE_KEYS = ['_exercises', '_seasonPlan'];
+    const nonEmpty = v => Array.isArray(v) ? v.length > 0
+      : (v && typeof v === 'object' ? Object.keys(v).length > 0 : false);
     const merged = { ...remoteState };
     PRESERVE_KEYS.forEach(k => {
       const localVal = localState[k];
       const remoteVal = remoteState[k];
-      const localHas = Array.isArray(localVal) && localVal.length > 0;
-      const remoteHas = Array.isArray(remoteVal) && remoteVal.length > 0;
+      const localHas = nonEmpty(localVal);
+      const remoteHas = nonEmpty(remoteVal);
       if (localHas && !remoteHas) merged[k] = localVal;
     });
     return merged;

@@ -64,6 +64,7 @@
         </div>
         <div class="more-menu-divider"></div>
         <button class="more-menu-item" type="button" data-action="open-exercises-library" role="menuitem">📚 <span>Bibliothèque d'exercices</span></button>
+        <button class="more-menu-item" type="button" data-action="open-season-plan" role="menuitem">🗓 <span>Plan de saison</span></button>
         <button class="more-menu-item" type="button" data-action="open-config-fff" role="menuitem">⚙️ <span>Config championnats FFF</span></button>
         <button class="more-menu-item" type="button" data-action="clear-old-observations" role="menuitem" title="Supprime les observations post-match de la saison en cours (données legacy pollueuses)">🧹 <span>Vider observations saison</span></button>
         <div class="more-menu-divider"></div>
@@ -133,7 +134,7 @@
 <!-- directeur-view.js supprimé en v8.11.0 (module mort — jamais utilisé) -->
 <script src="career.js"></script>
 <!-- weekly-focus.js supprimé en v8.19.0 (module desactivé — dependait des piliers d'eval) -->
-<!-- season-plan.js supprimé en v8.19.0 (module desactivé — dependait des piliers d'eval) -->
+<!-- season-plan.js (ancien, basé sur piliers d'eval) supprimé en v8.19.0 — recréé en v8.50.0 plus bas -->
 <!-- advanced-stats.js supprimé en v8.11.0 (module mort — jamais utilisé) -->
 <script src="ux-polish.js"></script>
 <script src="live-training.js"></script>
@@ -144,6 +145,8 @@
 <script src="pre-seance.js"></script>
 <!-- v8.44.0 : bibliothèque d'exercices réutilisables -->
 <script src="exercises-library.js"></script>
+<!-- v8.50.0 : plan de saison pédagogique (principes FFF prévu / réalisé) -->
+<script src="season-plan.js"></script>
 <script src="fff-api.js"></script>
 <script src="config-fff.js"></script>
 <script src="match-stats.js"></script>

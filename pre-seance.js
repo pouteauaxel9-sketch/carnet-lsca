@@ -130,7 +130,9 @@
     const cat = state().cat;
     const date = todayIso();
     const week = window.WeeklyFocusModule?.getCurrentWeek?.(cat);
-    const items = week?.items || [];
+    // v8.50.0 : les principes viennent du Plan de saison (9 principes FFF, ceux du cycle en cours en tête).
+    // L'ancienne vue Semaine (WeeklyFocusModule) n'existe plus depuis v8.19.0.
+    const items = window.SeasonPlanModule?.getPrinciplesForDate?.(cat, date) || week?.items || [];
 
     // Existe-t-il déjà une préparation sauvegardée pour cette date ?
     const store = loadSessions();
@@ -767,14 +769,17 @@
                                 data-pre-action="toggle-principe" data-num="${num}">
                           ${on ? '✓' : '☐'} <strong>#${num || '?'}</strong>
                           <span class="ps-principe-toggle-label">${h(it.criterion || it.label || '')}</span>
+                          ${it.planned ? '<span class="ps-principe-planned" title="Prévu dans le cycle en cours">📌 cycle</span>' : ''}
                           ${it.objective ? `<div class="ps-principe-toggle-obj">🎯 ${h(it.objective)}</div>` : ''}
                         </button>
                       </li>`;
                     }).join('')}
                   </ul>
                 ` : `
-                  <p class="ps-hint">Aucun principe défini cette semaine. Ajoute-les depuis la vue Semaine.</p>
+                  <p class="ps-hint">Aucun principe disponible.</p>
                 `}
+                <button class="ps-btn" type="button" data-pre-action="open-season-plan"
+                        title="Voir les principes prévus / travaillés sur la saison">🗓 Plan de saison</button>
               </section>
 
               <section class="ps-panel ps-field-panel">
@@ -1124,6 +1129,8 @@
     if (a === 'toggle-principe') { togglePrincipe(parseInt(el.dataset.num, 10)); return true; }
     if (a === 'all-principes') { setAllPrincipes(true); return true; }
     if (a === 'none-principes') { setAllPrincipes(false); return true; }
+    // v8.50.0 : ouvre le Plan de saison par-dessus la fiche
+    if (a === 'open-season-plan') { window.SeasonPlanModule?.open?.(draft?.cat); return true; }
     if (a === 'set-objectif') { setObjectif(el.value); return true; }
     if (a === 'set-timing') { setTiming(el.value); return true; }
     // v8.44.0 : picker exo biblio depuis la section timing de la pré-séance

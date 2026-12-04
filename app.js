@@ -2506,6 +2506,12 @@ document.addEventListener('click', event => {
     window.ExercisesLibrary?.open?.();
     return;
   }
+  // v8.50.0 : plan de saison pédagogique (Chemin 1 / B)
+  if (action === 'open-season-plan') {
+    toggleMoreMenu(false);
+    window.SeasonPlanModule?.open?.(state.cat);
+    return;
+  }
   if (action === 'open-config-fff') {
     toggleMoreMenu(false);
     if (window.ConfigFffModule?.open) window.ConfigFffModule.open();

@@ -1,0 +1,491 @@
+/**
+ * season-plan.js — Plan de saison pédagogique (v8.50.0, Chemin 1 / B)
+ *
+ * Répond à : « où en est-on des 9 principes FFF cette saison ? »
+ *
+ *  - RÉALISÉ (calculé, zéro saisie) : lu dans les fiches pré-séance
+ *    (cfb6_live_sessions_v1[cat][date]) → principes cochés + principes des exos
+ *    importés de la bibliothèque + objectifs Mode Terrain liés à un principe.
+ *  - PRÉVU : des cycles (ex: « Cycle 1 · sept-oct ») avec dates + principes ciblés.
+ *    Stocké dans state.data._seasonPlan[saison][cat] = { cycles:[{ id, label, start, end, principes, note }] }
+ *  - Alimente la Fiche pré-séance : getPrinciplesForDate() renvoie les 9 principes,
+ *    ceux du cycle en cours en tête (📌).
+ *
+ * Expose : window.SeasonPlanModule.{ open, close, handleAction, getPrinciplesForDate,
+ *                                    aggregate, seasonBounds, seasonOfDate }
+ */
+(function () {
+  'use strict';
+
+  const SESSIONS_KEY = 'cfb6_live_sessions_v1';
+  const FEW_SESSIONS = 3; // en dessous, un principe prioritaire est « peu travaillé »
+  const MONTHS = ['08','09','10','11','12','01','02','03','04','05','06','07'];
+  const MONTH_LBL = { '08':'Aoû','09':'Sep','10':'Oct','11':'Nov','12':'Déc','01':'Jan','02':'Fév','03':'Mar','04':'Avr','05':'Mai','06':'Juin','07':'Juil' };
+  const PRI = {
+    'prioritaire':     { icon:'🟢', label:'Prioritaire' },
+    'secondaire':      { icon:'🟡', label:'Secondaire' },
+    'non-prioritaire': { icon:'⚪', label:'Non prioritaire' },
+  };
+  const PHASES = [
+    { key:'avec', label:'⚽ On a le ballon' },
+    { key:'sans', label:"🛡 On n'a pas le ballon" },
+  ];
+
+  let modal = null; // { cat, mode:'view'|'cycle-form', draft, editId }
+
+  function state() { return window.appState || {}; }
+  function utils() { return window.appUtils || {}; }
+  function h(s) { return utils().h ? utils().h(s) : String(s == null ? '' : s)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+  function toast(m) { utils().showToast && utils().showToast(m); }
+  function principles() { return window.FFF_PRINCIPLES || []; }
+  function validNum(n) { n = Number(n); return Number.isInteger(n) && n >= 1 && n <= 9 ? n : null; }
+  function todayIso() { return new Date().toISOString().slice(0, 10); }
+  function fmtDate(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso + 'T00:00:00');
+    return isNaN(d) ? iso : d.toLocaleDateString('fr-FR', { day:'2-digit', month:'short' });
+  }
+
+  /* ── Saison ─────────────────────────────────────────── */
+
+  // '2026-2027' → { start:'2026-08-01', end:'2027-07-31' }
+  function seasonBounds(season) {
+    const y = String(season || '').match(/(\d{4})/g) || [];
+    if (y.length < 2) return { start:null, end:null };
+    return { start: y[0] + '-08-01', end: y[1] + '-07-31' };
+  }
+
+  // '2026-11-12' → '2026-2027' ; '2027-03-01' → '2026-2027'
+  function seasonOfDate(iso) {
+    const y = Number(String(iso).slice(0, 4));
+    const m = Number(String(iso).slice(5, 7));
+    if (!y || !m) return '';
+    return m >= 8 ? `${y}-${y + 1}` : `${y - 1}-${y}`;
+  }
+
+  /* ── Agrégation (pure, testée dans tests/runner.html) ── */
+
+  // sessionsStore : contenu de cfb6_live_sessions_v1
+  // exLookup      : id → exo (ou null)
+  function aggregate(sessionsStore, exLookup, cat, season) {
+    const { start, end } = seasonBounds(season);
+    const byDate = (sessionsStore && sessionsStore[cat]) || {};
+    const rows = {};
+    principles().forEach(p => { rows[p.num] = { num:p.num, count:0, byMonth:{}, lastDate:null, dates:[] }; });
+    // Si FFF_PRINCIPLES absent (tests isolés), on crée les lignes à la volée
+    const rowFor = n => rows[n] || (rows[n] = { num:n, count:0, byMonth:{}, lastDate:null, dates:[] });
+
+    let sessionsCount = 0, sessionsWithPrinciple = 0;
+    Object.keys(byDate).sort().forEach(date => {
+      if (start && (date < start || date > end)) return;
+      const s = byDate[date] || {};
+      const prep = s.preparation;
+      if (!prep && !(s.objectives || []).length) return;
+      sessionsCount++;
+
+      const nums = new Set();
+      (prep?.selectedPrincipleNums || []).forEach(n => { n = validNum(n); if (n) nums.add(n); });
+      (prep?.exercises || []).forEach(id => {
+        const ex = exLookup ? exLookup(id) : null;
+        (ex?.principes || []).forEach(n => { n = validNum(n); if (n) nums.add(n); });
+      });
+      (s.objectives || []).forEach(o => { const n = validNum(o.principleNum); if (n) nums.add(n); });
+
+      if (nums.size) sessionsWithPrinciple++;
+      const month = date.slice(5, 7);
+      nums.forEach(n => {
+        const r = rowFor(n);
+        r.count++;
+        r.byMonth[month] = (r.byMonth[month] || 0) + 1;
+        r.dates.push(date);
+        r.lastDate = date;
+      });
+    });
+    return { sessionsCount, sessionsWithPrinciple, rows };
+  }
+
+  function countBetween(row, start, end) {
+    return (row?.dates || []).filter(d => d >= start && d <= end).length;
+  }
+
+  /* ── Store plan ─────────────────────────────────────── */
+
+  function planFor(cat, season) {
+    const s = state();
+    if (!s.data) return { cycles: [] };
+    if (!s.data._seasonPlan || typeof s.data._seasonPlan !== 'object') s.data._seasonPlan = {};
+    const root = s.data._seasonPlan;
+    if (!root[season]) root[season] = {};
+    if (!root[season][cat]) root[season][cat] = { cycles: [] };
+    if (!Array.isArray(root[season][cat].cycles)) root[season][cat].cycles = [];
+    return root[season][cat];
+  }
+
+  function readPlan(cat, season) {
+    const p = state().data?._seasonPlan?.[season]?.[cat];
+    return p && Array.isArray(p.cycles) ? p : { cycles: [] };
+  }
+
+  function sortedCycles(cat, season) {
+    return readPlan(cat, season).cycles.slice().sort((a, b) => (a.start || '').localeCompare(b.start || ''));
+  }
+
+  function cycleAt(cat, date) {
+    return sortedCycles(cat, seasonOfDate(date)).find(c => c.start && c.end && date >= c.start && date <= c.end) || null;
+  }
+
+  function persist(msg) { utils().schedulePersist?.(msg || 'Plan de saison enregistré'); }
+
+  function loadSessions() {
+    try { return JSON.parse(localStorage.getItem(SESSIONS_KEY) || '{}') || {}; }
+    catch { return {}; }
+  }
+
+  function exLookup(id) { return window.ExercisesLibrary?.getById?.(id) || null; }
+
+  /* ── API Fiche pré-séance ───────────────────────────── */
+
+  // Les 9 principes au format attendu par pre-seance.js ({ principleNum, criterion, objective }),
+  // ceux du cycle en cours en tête et marqués planned:true.
+  function getPrinciplesForDate(cat, date) {
+    const cycle = cycleAt(cat, date || todayIso());
+    const planned = new Set((cycle?.principes || []).map(Number));
+    const items = principles().map(p => ({
+      principleNum: p.num,
+      criterion: p.label,
+      objective: '',
+      planned: planned.has(p.num),
+    }));
+    items.sort((a, b) => (b.planned - a.planned) || (a.principleNum - b.principleNum));
+    return items;
+  }
+
+  /* ── Modal ──────────────────────────────────────────── */
+
+  function open(cat) {
+    modal = { cat: cat || state().cat || 'u13', mode: 'view', draft: null, editId: null };
+    render();
+  }
+
+  function close() { modal = null; render(); }
+
+  function render() {
+    let el = document.querySelector('#season-plan-root');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'season-plan-root';
+      document.body.appendChild(el);
+    }
+    el.innerHTML = modal ? renderOverlay() : '';
+  }
+
+  function renderOverlay() {
+    const season = state().season || '';
+    const body = modal.mode === 'cycle-form' ? renderCycleForm(season) : renderView(season);
+    return `
+      <div class="modal-overlay" data-plan-action="close-backdrop">
+        <div class="modal-box sp-modal-box">
+          <div class="modal-head">
+            <div>
+              <div class="card-kicker">Pédagogie · Saison ${h(season)}</div>
+              <h3>🗓 Plan de saison — ${h((window.CAT_LABELS?.[modal.cat] || modal.cat).toUpperCase())}</h3>
+            </div>
+            <button class="modal-close" type="button" data-plan-action="close">×</button>
+          </div>
+          ${body}
+        </div>
+      </div>`;
+  }
+
+  function renderCatChips() {
+    const CATS = window.CATS || ['u13'];
+    return `<div class="ex-cat-filter">
+      ${CATS.map(c => `<button class="ex-cat-chip ${modal.cat === c ? 'on' : ''}" type="button"
+              data-plan-action="set-cat" data-cat="${h(c)}">${h(window.CAT_LABELS?.[c] || c.toUpperCase())}</button>`).join('')}
+    </div>`;
+  }
+
+  function cellClass(n) {
+    if (!n) return '';
+    if (n === 1) return 'sp-heat-1';
+    if (n === 2) return 'sp-heat-2';
+    return 'sp-heat-3';
+  }
+
+  function renderView(season) {
+    const cat = modal.cat;
+    const agg = aggregate(loadSessions(), exLookup, cat, season);
+    const cycles = sortedCycles(cat, season);
+    const today = todayIso();
+    const current = cycles.find(c => today >= c.start && today <= c.end);
+
+    // Mois à afficher : Sep→Juin toujours, Aoû/Juil seulement s'il y a des données
+    const months = MONTHS.filter(m => {
+      if (m !== '08' && m !== '07') return true;
+      return Object.values(agg.rows).some(r => r.byMonth[m]);
+    });
+    const years = (String(season).match(/(\d{4})/g) || []).map(Number);
+    const monthIso = m => (Number(m) >= 8 ? years[0] : years[1]) + '-' + m;
+    // Mois où un principe est prévu par un cycle
+    const plannedMonth = (num, m) => {
+      if (!years.length) return false;
+      const ms = monthIso(m) + '-01', me = monthIso(m) + '-31';
+      return cycles.some(c => (c.principes || []).includes(num) && c.start <= me && c.end >= ms);
+    };
+
+    const ps = principles();
+    const priOf = p => p.priority?.[cat] || 'secondaire';
+    const covered = ps.filter(p => agg.rows[p.num]?.count > 0).length;
+    const gaps = ps.filter(p => priOf(p) === 'prioritaire' && (agg.rows[p.num]?.count || 0) < FEW_SESSIONS);
+
+    const statusOf = (p, r) => {
+      const c = r?.count || 0;
+      if (priOf(p) === 'prioritaire' && c === 0) return '<span class="sp-flag sp-flag-red">Jamais</span>';
+      if (priOf(p) === 'prioritaire' && c < FEW_SESSIONS) return '<span class="sp-flag sp-flag-orange">Peu</span>';
+      return '';
+    };
+
+    const tableRows = PHASES.map(ph => {
+      const list = ps.filter(p => p.phase === ph.key);
+      return `
+        <tr class="sp-phase-row"><td colspan="${months.length + 3}">${ph.label}</td></tr>
+        ${list.map(p => {
+          const r = agg.rows[p.num] || { count:0, byMonth:{} };
+          const pri = PRI[priOf(p)] || PRI.secondaire;
+          return `<tr>
+            <td class="sp-princ">
+              <span class="sp-num">#${p.num}</span>
+              <span class="sp-princ-lbl">${h(p.label)}</span>
+            </td>
+            <td class="sp-pri" title="${h(pri.label)} en ${h((window.CAT_LABELS?.[cat] || cat).toUpperCase())}">${pri.icon}</td>
+            ${months.map(m => {
+              const n = r.byMonth[m] || 0;
+              const pl = plannedMonth(p.num, m);
+              return `<td class="sp-cell ${cellClass(n)} ${pl ? 'sp-planned' : ''}"
+                          title="${h(MONTH_LBL[m])} : ${n} séance${n > 1 ? 's' : ''}${pl ? ' · prévu' : ''}">${n || ''}</td>`;
+            }).join('')}
+            <td class="sp-total"><strong>${r.count}</strong> ${statusOf(p, r)}</td>
+          </tr>`;
+        }).join('')}`;
+    }).join('');
+
+    const cyclesHtml = cycles.length ? cycles.map(c => {
+      const isCur = current && current.id === c.id;
+      const planned = (c.principes || []).map(Number);
+      const done = planned.map(n => ({ n, k: countBetween(agg.rows[n], c.start, c.end) }));
+      const extra = ps.filter(p => !planned.includes(p.num))
+        .map(p => ({ n:p.num, k: countBetween(agg.rows[p.num], c.start, c.end) }))
+        .filter(x => x.k > 0);
+      return `
+        <article class="sp-cycle ${isCur ? 'is-current' : ''}">
+          <div class="sp-cycle-head">
+            <div>
+              <strong>${h(c.label || 'Cycle')}</strong>
+              ${isCur ? '<span class="sp-cycle-now">En cours</span>' : ''}
+              <div class="sp-cycle-dates">${fmtDate(c.start)} → ${fmtDate(c.end)}</div>
+            </div>
+            <div class="sp-cycle-actions">
+              <button class="ex-mini-btn" type="button" data-plan-action="edit-cycle" data-id="${h(c.id)}" title="Modifier">✏</button>
+              <button class="ex-mini-btn danger" type="button" data-plan-action="delete-cycle" data-id="${h(c.id)}" title="Supprimer">🗑</button>
+            </div>
+          </div>
+          <div class="sp-cycle-princ">
+            ${done.length ? done.map(x => `<span class="sp-chip ${x.k ? 'ok' : 'todo'}" title="${x.k} séance${x.k > 1 ? 's' : ''} sur ce cycle">#${x.n} · ${x.k}×</span>`).join('')
+                          : '<span class="sp-muted">Aucun principe ciblé</span>'}
+            ${extra.length ? `<span class="sp-muted">· hors plan :</span> ${extra.map(x => `<span class="sp-chip extra">#${x.n} · ${x.k}×</span>`).join('')}` : ''}
+          </div>
+          ${c.note ? `<div class="sp-cycle-note">${h(c.note)}</div>` : ''}
+        </article>`;
+    }).join('') : `<p class="sp-muted">Aucun cycle défini. Un cycle = une période (4-6 semaines) + les principes que tu veux y travailler. Ils remonteront en tête dans la Fiche pré-séance.</p>`;
+
+    return `
+      <div class="sp-body">
+        ${renderCatChips()}
+
+        <section class="sp-summary">
+          <div class="sp-stat"><div class="sp-stat-val">${agg.sessionsCount}</div><div class="sp-stat-lbl">Séances préparées</div></div>
+          <div class="sp-stat"><div class="sp-stat-val">${covered}/9</div><div class="sp-stat-lbl">Principes abordés</div></div>
+          <div class="sp-stat ${gaps.length ? 'warn' : 'good'}"><div class="sp-stat-val">${gaps.length}</div><div class="sp-stat-lbl">Prioritaires &lt; ${FEW_SESSIONS} séances</div></div>
+          <div class="sp-stat"><div class="sp-stat-val">${agg.sessionsCount - agg.sessionsWithPrinciple}</div><div class="sp-stat-lbl">Séances sans principe</div></div>
+        </section>
+
+        <section class="sp-section">
+          <div class="sp-section-head">
+            <h4>Principes travaillés par mois</h4>
+            <span class="sp-legend"><span class="sp-cell sp-heat-1"></span>1 <span class="sp-cell sp-heat-3"></span>3+ <span class="sp-cell sp-planned"></span>prévu</span>
+          </div>
+          <div class="sp-table-wrap">
+            <table class="sp-table">
+              <thead><tr>
+                <th>Principe</th><th title="Priorité FFF pour la catégorie">Prio</th>
+                ${months.map(m => `<th>${MONTH_LBL[m]}</th>`).join('')}
+                <th>Total</th>
+              </tr></thead>
+              <tbody>${tableRows}</tbody>
+            </table>
+          </div>
+          <p class="sp-hint">Source : Fiches pré-séance (principes cochés + principes des exos importés) et objectifs Mode Terrain.</p>
+        </section>
+
+        <section class="sp-section">
+          <div class="sp-section-head">
+            <h4>Cycles prévus</h4>
+            <button class="btn btn-primary" type="button" data-plan-action="new-cycle">+ Cycle</button>
+          </div>
+          ${cyclesHtml}
+        </section>
+      </div>
+      <div class="modal-footer">
+        <span class="ps-info">${cycles.length} cycle${cycles.length > 1 ? 's' : ''}</span>
+        <button class="btn btn-ghost" type="button" data-plan-action="close">Fermer</button>
+      </div>`;
+  }
+
+  function renderCycleForm(season) {
+    const d = modal.draft || {};
+    const cat = modal.cat;
+    const sel = (d.principes || []).map(Number);
+    return `
+      <div class="sp-body">
+        <h4 style="margin-bottom:14px">${modal.editId ? '✏ Modifier le cycle' : '+ Nouveau cycle'}</h4>
+        <div class="ex-form-grid">
+          <div class="ex-form-row ex-form-row-full">
+            <label>Nom du cycle</label>
+            <input type="text" class="ex-input" value="${h(d.label || '')}" data-plan-action="set-draft" data-field="label"
+                   placeholder="Ex: Cycle 2 · Conserver pour progresser">
+          </div>
+          <div class="ex-form-row">
+            <label>Début</label>
+            <input type="date" class="ex-input" value="${h(d.start || '')}" data-plan-action="set-draft" data-field="start">
+          </div>
+          <div class="ex-form-row">
+            <label>Fin</label>
+            <input type="date" class="ex-input" value="${h(d.end || '')}" data-plan-action="set-draft" data-field="end">
+          </div>
+          <div class="ex-form-row ex-form-row-full">
+            <label>Principes ciblés (${sel.length})</label>
+            <div class="sp-princ-pickers">
+              ${principles().map(p => {
+                const on = sel.includes(p.num);
+                const pri = PRI[p.priority?.[cat]] || PRI.secondaire;
+                return `<button class="sp-princ-picker ${on ? 'on' : ''}" type="button" data-plan-action="toggle-princ" data-num="${p.num}">
+                  ${on ? '✓' : '☐'} <strong>#${p.num}</strong> ${h(p.label)} <span title="${h(pri.label)}">${pri.icon}</span>
+                </button>`;
+              }).join('')}
+            </div>
+          </div>
+          <div class="ex-form-row ex-form-row-full">
+            <label>Note (intention, comportements attendus…)</label>
+            <textarea class="ex-textarea" rows="3" data-plan-action="set-draft" data-field="note"
+                      placeholder="Ex: Prise d'info avant réception, appuis/soutiens">${h(d.note || '')}</textarea>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-plan-action="cancel-cycle">Annuler</button>
+        <button class="btn btn-primary" type="button" data-plan-action="save-cycle">${modal.editId ? '💾 Enregistrer' : '+ Créer le cycle'}</button>
+      </div>`;
+  }
+
+  /* ── Actions ────────────────────────────────────────── */
+
+  function defaultNewCycle(cat, season) {
+    // Démarre au lendemain du dernier cycle (ou aujourd'hui), durée 6 semaines
+    const cycles = sortedCycles(cat, season);
+    const last = cycles[cycles.length - 1];
+    const startD = last?.end ? new Date(last.end + 'T00:00:00') : new Date();
+    if (last?.end) startD.setDate(startD.getDate() + 1);
+    const endD = new Date(startD); endD.setDate(endD.getDate() + 41);
+    const iso = d => d.toISOString().slice(0, 10);
+    return { label: 'Cycle ' + (cycles.length + 1), start: iso(startD), end: iso(endD), principes: [], note: '' };
+  }
+
+  function handleAction(el, event) {
+    if (!el?.dataset || !modal) return false;
+    const a = el.dataset.planAction;
+    if (!a) return false;
+    const season = state().season || '';
+
+    if (a === 'close') { close(); return true; }
+    if (a === 'close-backdrop') {
+      if (event && event.target === el && el.classList.contains('modal-overlay')) close();
+      return true;
+    }
+    if (a === 'set-cat') { modal.cat = el.dataset.cat; modal.mode = 'view'; render(); return true; }
+    if (a === 'new-cycle') {
+      modal.mode = 'cycle-form'; modal.editId = null;
+      modal.draft = defaultNewCycle(modal.cat, season);
+      render(); return true;
+    }
+    if (a === 'edit-cycle') {
+      const c = readPlan(modal.cat, season).cycles.find(x => x.id === el.dataset.id);
+      if (!c) return true;
+      modal.mode = 'cycle-form'; modal.editId = c.id;
+      modal.draft = JSON.parse(JSON.stringify(c));
+      render(); return true;
+    }
+    if (a === 'delete-cycle') {
+      const plan = planFor(modal.cat, season);
+      const c = plan.cycles.find(x => x.id === el.dataset.id);
+      if (!c || !confirm(`Supprimer le cycle "${c.label}" ?`)) return true;
+      plan.cycles = plan.cycles.filter(x => x.id !== c.id);
+      persist('Cycle supprimé');
+      render(); return true;
+    }
+    if (a === 'set-draft') {
+      if (!modal.draft) modal.draft = {};
+      modal.draft[el.dataset.field] = el.value;
+      return true;
+    }
+    if (a === 'toggle-princ') {
+      const n = Number(el.dataset.num);
+      const arr = (modal.draft.principes || []).map(Number);
+      modal.draft.principes = arr.includes(n) ? arr.filter(x => x !== n) : arr.concat(n).sort((x, y) => x - y);
+      render(); return true;
+    }
+    if (a === 'cancel-cycle') { modal.mode = 'view'; modal.draft = null; modal.editId = null; render(); return true; }
+    if (a === 'save-cycle') {
+      const d = modal.draft || {};
+      if (!d.start || !d.end) { toast('⚠ Dates de début et fin obligatoires'); return true; }
+      if (d.end < d.start) { toast('⚠ La fin est avant le début'); return true; }
+      const plan = planFor(modal.cat, season);
+      const clean = {
+        label: String(d.label || '').trim() || 'Cycle',
+        start: d.start, end: d.end,
+        principes: (d.principes || []).map(Number).filter(validNum),
+        note: String(d.note || '').trim(),
+      };
+      if (modal.editId) {
+        const c = plan.cycles.find(x => x.id === modal.editId);
+        if (c) Object.assign(c, clean, { updatedAt: new Date().toISOString() });
+      } else {
+        plan.cycles.push({ id: 'cy_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), ...clean, createdAt: new Date().toISOString() });
+      }
+      persist('Cycle enregistré');
+      toast('✅ Cycle enregistré');
+      modal.mode = 'view'; modal.draft = null; modal.editId = null;
+      render(); return true;
+    }
+    return false;
+  }
+
+  /* ── Exports & hooks ────────────────────────────────── */
+
+  window.SeasonPlanModule = {
+    open, close, handleAction, getPrinciplesForDate,
+    aggregate, seasonBounds, seasonOfDate,
+  };
+
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-plan-action]');
+    if (!t || !modal) return;
+    if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') return;
+    if (handleAction(t, e)) e.preventDefault();
+  });
+  document.addEventListener('input', e => {
+    const t = e.target;
+    if (modal && t?.dataset?.planAction === 'set-draft') handleAction(t, e);
+  });
+})();

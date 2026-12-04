@@ -22,7 +22,7 @@
  *  - APIs externes : network-only
  */
 
-const CACHE_VERSION = 'v8.49.0-exos-affichage-fiche-seance';
+const CACHE_VERSION = 'v8.50.0-plan-de-saison';
 const STATIC_CACHE  = 'cfb-static-'  + CACHE_VERSION;
 const RUNTIME_CACHE = 'cfb-runtime-' + CACHE_VERSION;
 
@@ -46,7 +46,7 @@ const STATIC_ASSETS = [
   // directeur-view.js supprimé v8.11.0
   './career.js',
   // weekly-focus.js supprimé v8.19.0
-  // season-plan.js supprimé v8.19.0
+  // season-plan.js (ancien) supprimé v8.19.0 — recréé v8.50.0 ci-dessous
   // advanced-stats.js supprimé v8.11.0
   './ux-polish.js',
   './live-training.js',
@@ -58,6 +58,7 @@ const STATIC_ASSETS = [
   './match-stats.js',
   './pre-seance.js',
   './exercises-library.js',
+  './season-plan.js',
   // pdf-report.js supprimé v8.32.0
   // pdf-logos.js supprimé v8.32.0
   './pwa.js',
