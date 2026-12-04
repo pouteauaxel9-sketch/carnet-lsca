@@ -74,6 +74,7 @@
         presentPids: draft.presentPids,
         contenuHtml: draft.contenuHtml,
         contenuFile: draft.contenuFile,
+        exercises: Array.isArray(draft.exercises) ? draft.exercises : [],
         updatedAt: new Date().toISOString(),
       };
       saveSessions(store);
@@ -197,6 +198,7 @@
         pool: finalPool,
         contenuHtml: existing.contenuHtml || '',
         contenuFile: existing.contenuFile || '',
+        exercises: Array.isArray(existing.exercises) ? existing.exercises.slice() : [],
         timing: existing.timing || 'Échauffement · 10 min\nAtelier 1 · 20 min\nAtelier 2 · 20 min\nJeu final · 15 min\nDébrief · 5 min',
         rappels: existing.rappels || '',
       };
@@ -249,6 +251,7 @@
         pool: defaultPool,
         contenuHtml: '',
         contenuFile: '',
+        exercises: [],
         timing: 'Échauffement · 10 min\nAtelier 1 · 20 min\nAtelier 2 · 20 min\nJeu final · 15 min\nDébrief · 5 min',
         rappels: '',
       };
@@ -651,10 +654,21 @@
     draft.timing = draft.timing
       ? draft.timing.replace(/\s*$/, '') + '\n' + line
       : line;
+    // v8.49.0 : stocke aussi l'ID dans draft.exercises pour affichage détaillé dans la fiche
+    if (!Array.isArray(draft.exercises)) draft.exercises = [];
+    draft.exercises.push(id);
     lib.markAsUsed(id);
     persistDraft();
     renderEditor();
     toast('📚 Exercice importé : ' + ex.title);
+  }
+
+  function removeImportedExercise(index) {
+    if (!draft || !Array.isArray(draft.exercises)) return;
+    draft.exercises.splice(index, 1);
+    persistDraft();
+    renderEditor();
+    toast('🗑 Exercice retiré');
   }
   function setRappels(txt) {
     if (!draft) return;
@@ -774,6 +788,28 @@
                 <textarea class="ps-textarea" rows="5"
                           placeholder="Une phase par ligne, ex: Échauffement · 10 min"
                           data-pre-action="set-timing">${h(draft.timing)}</textarea>
+                ${(() => {
+                  const ids = Array.isArray(draft.exercises) ? draft.exercises : [];
+                  if (!ids.length || !window.ExercisesLibrary) return '';
+                  const lib = window.ExercisesLibrary;
+                  const exs = ids.map((id, i) => ({ ex: lib.getById(id), i })).filter(x => x.ex);
+                  if (!exs.length) return '';
+                  return `
+                    <div class="ps-imported-exos">
+                      <div class="ps-imported-exos-label">📚 Exos importés (apparaîtront sur la fiche) :</div>
+                      <ul class="ps-imported-exos-list">
+                        ${exs.map(({ ex, i }) => `
+                          <li>
+                            <span class="ps-imported-exo-title">${h(ex.title)}</span>
+                            <span class="ps-imported-exo-duree">${ex.duree || '—'}'</span>
+                            ${ex.photo ? '<span class="ps-imported-exo-photo-flag" title="Photo incluse">📸</span>' : ''}
+                            <button class="ps-imported-exo-remove" type="button"
+                                    data-pre-action="remove-imported-ex" data-idx="${i}"
+                                    title="Retirer cet exo de la fiche">×</button>
+                          </li>`).join('')}
+                      </ul>
+                    </div>`;
+                })()}
               </section>
 
               <section class="ps-panel ps-field-panel">
@@ -1117,6 +1153,10 @@
       closeExPicker();
       return true;
     }
+    if (a === 'remove-imported-ex') {
+      removeImportedExercise(parseInt(el.dataset.idx, 10));
+      return true;
+    }
     if (a === 'set-rappels') { setRappels(el.value); return true; }
     if (a === 'import-image') {
       const file = el.files?.[0];
@@ -1174,8 +1214,38 @@
       </div>`;
     }).join('');
 
-    const contenuHtml = draft.contenuHtml ||
-      `<div class="ps-pdf-empty-content">Aucune image de séance importée.<br>💡 Importe une capture d'écran de ta séance depuis l'éditeur.</div>`;
+    // v8.49.0 : si pas de capture mais des exos importés, les afficher en cartes
+    let contenuHtml;
+    if (draft.contenuHtml) {
+      contenuHtml = draft.contenuHtml;
+    } else if (Array.isArray(draft.exercises) && draft.exercises.length && window.ExercisesLibrary) {
+      const lib = window.ExercisesLibrary;
+      const exs = draft.exercises.map(id => lib.getById(id)).filter(Boolean);
+      if (exs.length) {
+        contenuHtml = `<div class="ps-pdf-exos">
+          ${exs.map((ex, i) => `
+            <div class="ps-pdf-exo-card">
+              <div class="ps-pdf-exo-head">
+                <span class="ps-pdf-exo-num">${i + 1}</span>
+                <div class="ps-pdf-exo-titleline">
+                  <div class="ps-pdf-exo-title">${h(ex.title)}</div>
+                  ${ex.theme ? `<div class="ps-pdf-exo-theme">🎯 ${h(ex.theme)}</div>` : ''}
+                </div>
+                <span class="ps-pdf-exo-duree">${ex.duree || '—'}'</span>
+              </div>
+              ${ex.photo ? `<div class="ps-pdf-exo-photo"><img src="${ex.photo}" alt="${h(ex.title)}"></div>` : ''}
+              ${ex.consigne ? `<div class="ps-pdf-exo-consigne"><strong>Consigne :</strong> ${h(ex.consigne)}</div>` : ''}
+              ${ex.variantes ? `<div class="ps-pdf-exo-variantes"><strong>Variantes :</strong> ${h(ex.variantes)}</div>` : ''}
+              ${ex.materiel ? `<div class="ps-pdf-exo-materiel"><strong>Matériel :</strong> ${h(ex.materiel)}</div>` : ''}
+            </div>
+          `).join('')}
+        </div>`;
+      } else {
+        contenuHtml = `<div class="ps-pdf-empty-content">Aucune image de séance importée.<br>💡 Importe une capture d'écran de ta séance depuis l'éditeur.</div>`;
+      }
+    } else {
+      contenuHtml = `<div class="ps-pdf-empty-content">Aucune image de séance importée.<br>💡 Importe une capture d'écran de ta séance ou des exos de la bibliothèque depuis l'éditeur.</div>`;
+    }
 
     // Choix du nb de colonnes selon nb de groupes
     let gridCols = 2;
@@ -1671,6 +1741,57 @@
       .ps-pdf-empty-content {
         color: #94a3b8; font-style: italic; text-align: center;
         padding: 40px 20px; font-size: 12px;
+      }
+
+      /* v8.49.0 — Cartes exos de la bibliothèque dans le panneau Séance */
+      .ps-pdf-exos {
+        width: 100%; height: 100%;
+        display: grid; grid-template-columns: 1fr 1fr;
+        gap: 4mm; padding: 4mm;
+        overflow: hidden;
+      }
+      .ps-pdf-exo-card {
+        border: 1.5px solid #009640; border-radius: 6px;
+        padding: 3mm; background: #f0fdf4;
+        display: flex; flex-direction: column; gap: 2mm;
+        overflow: hidden; font-size: 10px; line-height: 1.35;
+      }
+      .ps-pdf-exo-head {
+        display: flex; align-items: flex-start; gap: 2mm;
+        border-bottom: 1px dashed #86efac; padding-bottom: 2mm;
+      }
+      .ps-pdf-exo-num {
+        background: #009640; color: #fff;
+        width: 20px; height: 20px; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 11px; font-weight: 700; flex-shrink: 0;
+      }
+      .ps-pdf-exo-titleline { flex: 1; min-width: 0; }
+      .ps-pdf-exo-title {
+        font-size: 12px; font-weight: 700; color: #065f46;
+        line-height: 1.2;
+      }
+      .ps-pdf-exo-theme {
+        font-size: 9px; color: #047857; margin-top: 1px;
+      }
+      .ps-pdf-exo-duree {
+        background: #009640; color: #fff;
+        padding: 1px 6px; border-radius: 10px;
+        font-size: 10px; font-weight: 700; flex-shrink: 0;
+      }
+      .ps-pdf-exo-photo {
+        max-height: 30mm; display: flex; justify-content: center;
+        overflow: hidden;
+      }
+      .ps-pdf-exo-photo img {
+        max-width: 100%; max-height: 30mm;
+        object-fit: contain; border-radius: 4px;
+      }
+      .ps-pdf-exo-consigne, .ps-pdf-exo-variantes, .ps-pdf-exo-materiel {
+        font-size: 9.5px; color: #0f172a;
+      }
+      .ps-pdf-exo-consigne strong, .ps-pdf-exo-variantes strong, .ps-pdf-exo-materiel strong {
+        color: #009640;
       }
     `;
   }
