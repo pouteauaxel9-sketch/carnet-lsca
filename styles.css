@@ -12208,3 +12208,11 @@ body.season-transition-active { overflow: hidden; }
 }
 
 #season-plan-root .modal-overlay { z-index: 5000; } /* au-dessus de la Fiche pré-séance */
+
+/* v8.52.0 : Carnet pédagogique (pedago-book.js) */
+#pedago-book-root .modal-overlay { z-index: 5000; }
+.pb-modal-box { max-width: 640px; max-height: 92vh; display: flex; flex-direction: column; }
+.pb-modal-sum { font-size: 13px; color: #475569; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; margin-bottom: 14px; }
+.pb-checks { display: flex; flex-direction: column; gap: 6px; }
+.pb-check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #334155; cursor: pointer; }
+.pb-check input { width: 18px; height: 18px; }

@@ -49,6 +49,7 @@
 <!-- v8.50.0 : vrais modules chargés (pas de copie) -->
 <script src="../app-config.js"></script>
 <script src="../season-plan.js"></script>
+<script src="../pedago-book.js"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════
    HARNAIS MINIMAL — describe / it / expect
@@ -393,6 +394,51 @@ describe('SeasonPlanModule — saison, agrégation, principes pré-séance', () 
       expect(hors[0].principleNum).toBe(1);
       expect(hors.some(i => i.planned)).toBe(false);
     } finally { window.appState = prev; }
+  });
+});
+
+// ── Suite 5 : Carnet pédagogique (v8.52.0) — module réel pedago-book.js ──
+describe('PedagoBook.buildHtml — échappement & sections', () => {
+  const PB = window.PedagoBook;
+  const base = {
+    cat: 'u13', season: '2026-2027', educator: 'Axel',
+    transmission: "Groupe de L'ALLIANCE <scr" + "ipt>x</scr" + "ipt>",
+    sessions: [{ date: '2026-09-10', presents: ['A', 'B'], principes: [5], exos: [{ id: 'e1', title: 'Toro "5v2"' }], objectif: "Jouer à l'opposé", bilan: { bienMarche: 'ok', moinsMarche: '' } }],
+    exercises: [{ ex: { id: 'e1', title: 'Toro "5v2"', duree: 15, principes: [5, 12], photo: 'javascript:alert(1)' }, count: 1 }],
+    players: [{ pid: 'A', label: "D'ORLEANS Leo", team: 'U13 A', presences: 1, juggleFirst: 10, juggleLast: 30, juggleBest: 30, juggleCount: 2 }],
+    agg: { rows: { 5: { count: 1, byMonth: { '09': 1 }, dates: ['2026-09-10'] } }, sessionsCount: 1, sessionsWithPrinciple: 1 },
+    cycles: [],
+    stats: { sessions: 1, avgPresents: 2, principesCovered: 1, exercises: 1, players: 1 },
+  };
+
+  it('échappe transmission, titres d\'exo et noms (apostrophes, balises)', () => {
+    const html = PB.buildHtml(base, {});
+    expect(html.includes('<scr' + 'ipt>x')).toBe(false);
+    expect(html).toContain('L&#39;ALLIANCE &lt;scr' + 'ipt&gt;');
+    expect(html).toContain('Toro &quot;5v2&quot;');
+    expect(html).toContain('D&#39;ORLEANS Leo');
+  });
+
+  it('refuse une photo qui n\'est pas une image data: (pas de javascript: dans src)', () => {
+    const html = PB.buildHtml(base, {});
+    expect(html.includes('javascript:alert')).toBe(false);
+  });
+
+  it('principe hors référentiel (#12) ignoré dans la fiche exo', () => {
+    const html = PB.buildHtml(base, {});
+    expect(html.includes('#12')).toBe(false);
+  });
+
+  it('sections désactivées → absentes du carnet', () => {
+    const html = PB.buildHtml(base, { sections: { principes: false, journal: true, exos: false, effectif: false } });
+    expect(html).toContain('Journal des séances');
+    expect(html.includes('Exercices utilisés (')).toBe(false);
+    expect(html.includes('Principes de jeu FFF')).toBe(false);
+  });
+
+  it('jonglerie affichée début → fin', () => {
+    const html = PB.buildHtml(base, {});
+    expect(html).toContain('10 → 30');
   });
 });
 

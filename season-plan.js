@@ -339,6 +339,7 @@
       </div>
       <div class="modal-footer">
         <span class="ps-info">${cycles.length} cycle${cycles.length > 1 ? 's' : ''}</span>
+        <button class="btn btn-ghost" type="button" data-plan-action="open-book">📘 Carnet PDF</button>
         <button class="btn btn-ghost" type="button" data-plan-action="close">Fermer</button>
       </div>`;
   }
@@ -414,6 +415,7 @@
       if (event && event.target === el && el.classList.contains('modal-overlay')) { close(); return true; }
       return false;
     }
+    if (a === 'open-book') { const c = modal.cat; close(); window.PedagoBook?.open?.(c); return true; }
     if (a === 'set-cat') { modal.cat = el.dataset.cat; modal.mode = 'view'; render(); return true; }
     if (a === 'new-cycle') {
       modal.mode = 'cycle-form'; modal.editId = null;

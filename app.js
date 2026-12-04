@@ -2512,6 +2512,12 @@ document.addEventListener('click', event => {
     window.SeasonPlanModule?.open?.(state.cat);
     return;
   }
+  // v8.52.0 : carnet pédagogique annuel PDF (Chemin 1 / C)
+  if (action === 'open-pedago-book') {
+    toggleMoreMenu(false);
+    window.PedagoBook?.open?.(state.cat);
+    return;
+  }
   if (action === 'open-config-fff') {
     toggleMoreMenu(false);
     if (window.ConfigFffModule?.open) window.ConfigFffModule.open();

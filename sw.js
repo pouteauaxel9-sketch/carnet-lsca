@@ -22,7 +22,7 @@
  *  - APIs externes : network-only
  */
 
-const CACHE_VERSION = 'v8.51.1-fix-bouton-schema';
+const CACHE_VERSION = 'v8.52.0-carnet-pedagogique-pdf';
 const STATIC_CACHE  = 'cfb-static-'  + CACHE_VERSION;
 const RUNTIME_CACHE = 'cfb-runtime-' + CACHE_VERSION;
 
@@ -59,6 +59,7 @@ const STATIC_ASSETS = [
   './pre-seance.js',
   './exercises-library.js',
   './season-plan.js',
+  './pedago-book.js',
   // pdf-report.js supprimé v8.32.0
   // pdf-logos.js supprimé v8.32.0
   './pwa.js',
