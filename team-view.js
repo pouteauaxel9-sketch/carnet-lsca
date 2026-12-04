@@ -24,9 +24,11 @@
   'use strict';
 
   function h(t) {
+    // v8.43.0 : ajout de l'échappement ' → &#39; pour éviter les bugs d'attributs HTML
+    // avec adversaires contenant apostrophe (ex: L'ALLIANCE, D'ORLEANS).
     return String(t ?? '')
       .replace(/&/g, '&amp;').replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
   const state = () => window.appState;
   const utils = () => window.appUtils;
@@ -687,7 +689,10 @@
         if (nb > 0) statsBadge = `<span class="fx-stats-ok" title="${nb} joueur${nb > 1 ? 's' : ''} not${nb > 1 ? 'és' : 'é'}">📊 ${nb}</span>`;
       }
       const clickable = done ? 'data-match-click="1"' : '';
-      const mPayload  = done ? `data-match-json='${h(JSON.stringify(m))}'` : '';
+      // v8.43.0 FIX : utiliser guillemets doubles comme délimiteurs car h() échappe " en &quot;
+      // mais PAS ' → les adversaires avec apostrophe (L'ALLIANCE, D'ORLEANS) cassaient l'attribut
+      // → JSON.parse échouait silencieusement → clic sans effet sur certains matchs.
+      const mPayload  = done ? `data-match-json="${h(JSON.stringify(m))}"` : '';
       return `
         <div class="fixture-row ${cls} ${done ? 'fixture-clickable' : ''}" ${clickable} ${mPayload}>
           <span class="fx-date">${h(dateStr)}</span>
