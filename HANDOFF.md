@@ -1,0 +1,153 @@
+# HANDOFF — P'tits Verts / Carnet LSCA
+
+Prompt / contexte à donner à Claude Code pour reprendre le projet.
+
+---
+
+## 🎯 Qui je suis, pourquoi cette app
+
+Je m'appelle **Axel Pouteau**. Je suis éducateur foot bénévole au club **Louverné Sports Côté Athlétique (LSCA)**, section football, dans un groupement de jeunes (GJ LSCA). Je coache principalement les **U13** mais j'ai aussi en gestion/suivi les catégories **U7 à Seniors**.
+
+**Le problème** : avant d'avoir cette app, je jonglais entre carnets papier, Excel, captures d'écran, notes sur mon téléphone et la FFF. Impossible de garder une vue cohérente joueur par joueur, saison après saison, ni de faire des fiches de pré-séance propres rapidement entre le boulot et le terrain.
+
+**P'tits Verts (aussi appelé "Carnet LSCA" ou "Carnet Formation")** est **mon outil perso d'éducateur** — pas un produit commercial. Il doit me faire **gagner du temps le mardi/jeudi soir** (prépa séances) et le **samedi matin** (matchs), et me donner **une mémoire longue** sur chaque joueur du groupement.
+
+**L'app est en prod** sur Netlify, utilisée **pour de vrai, chaque semaine**. Zéro utilisateur hors moi. Donc : pragmatisme > perfection, simplicité > scalabilité, et si un truc est cassé le samedi matin au bord du terrain, c'est bloquant.
+
+---
+
+## 🏗 Stack & architecture
+
+**Volontairement simple, zéro framework :**
+- **Vanilla JS**, modules IIFE (`(function() { ... window.XxxModule = {...} })();`)
+- **HTML/CSS** à la main, pas de build step, pas de bundler
+- **Service Worker** pour le mode offline (PWA installable)
+- **Supabase REST API** pour la sync multi-devices (table `ptits_verts`, 1 ligne `id='main'`, colonne `data` jsonb)
+- **localStorage** pour tout le persistant local (clés `cfb6_*`)
+- **Netlify** pour l'hébergement + Netlify Functions comme proxy FFF/CORS
+- **GitHub Actions** pour scraper les classements FFF périodiquement
+
+**Fichiers principaux** (racine du repo) :
+- `index.html` — shell + ordre de chargement des scripts
+- `app.js` — monstre central (~3000 lignes) : state, render, vues joueurs, matchs, bilans
+- `app-config.js` — toutes les constantes (CAT_LABELS, TEAM_SOURCE_CONFIG, PILLARS, POSTES…)
+- `sw.js` — Service Worker, **la constante `CACHE_VERSION` est LE point unique de bump**
+- `pre-seance.js` — module Fiche pré-séance (modal, draft, impression A4 paysage pliée)
+- `exercises-library.js` — Bibliothèque d'exercices (v8.44+, CRUD + photo)
+- `live-training.js` — Mode Terrain (évals rapides au bord du terrain)
+- `team-view.js` — Vue équipe (classements, agendas, résultats FFF)
+- `sync-supabase.js` — sync bidirectionnelle
+- `roster.js`, `attendance.js`, `career.js`, `match-stats.js`, `sessions-history.js`, `pwa.js`, `ux-polish.js`, `auth-local.js`, `error-log.js`, `import-licences.js`, `excel-export.js`, `fff-api.js`, `config-fff.js`, `season-transition.js`
+- `tests/runner.html` — tests unitaires custom (describe/it/expect maison, 24 tests)
+- `bump-sw.ps1` — script PowerShell pour bump `CACHE_VERSION` + commit
+
+**State en mémoire** : `window.appState` = objet unique muté en place. Shape :
+```js
+{
+  cat: 'u13',        // catégorie active
+  season: '2026/27',
+  data: {
+    u13: { players: { "Nom Prénom": { season, ratings, obs, matches, ... } }, ... },
+    u11: {...},
+    u9: {...},
+    _exercises: [...], // bibliothèque d'exos (top-level, pas une catégorie !)
+  },
+  remoteSources: { ... }, // FFF sources par équipe
+  ...
+}
+```
+
+Persisté dans `localStorage['cfb6_state']` via `JSON.stringify(state.data)`.
+
+**Clés utilitaires exposées** :
+- `window.appUtils` : `h` (escape HTML), `q`, `qq`, `showToast`, `schedulePersist`, `flushPersist`, `renderMain`, `renderAll`
+- `window.appState` : le state mutable
+- `window.ExercisesLibrary`, `window.PreSeanceModule`, `window.SyncModule`, etc.
+
+---
+
+## 📐 Conventions & style
+
+- **Pas de framework. Pas de build. Pas de TypeScript.** Vanilla JS, tagged templates pour le HTML.
+- **Noms de fonctions en français côté métier**, anglais côté technique. Commentaires en français.
+- **Toujours échapper avec `h()`** quand on injecte des données user dans du HTML. L'apostrophe (clubs comme "L'ALLIANCE", "D'ORLEANS") a déjà causé 1 bug sérieux (v8.43.0) : les attributs HTML doivent être entre `"` doubles et `h()` escape bien `&#39;`.
+- **Dispatchers event** : chaque module utilise un attribut `data-xxx-action` et un handler central. Pour ajouter un module, 1 ligne dans `MODULE_DISPATCHERS` dans app.js (dispatchers click), et éventuellement `INPUT_DISPATCHERS` pour change/input.
+- **Pattern modal backdrop** : `data-xxx-action="close-backdrop"` avec `if (el.classList.contains('modal-overlay')) close()` (pas `event.target === el` qui ne marche pas avec closest()).
+- **Bump SW à chaque modif JS/CSS/HTML**. Format : `CACHE_VERSION = 'v8.X.Y-description-kebab'`. Scripts cassants = bump mineur (X), simples fixes = patch (Y).
+- **Debounce persist** : `schedulePersist()` (débounce 400-1000ms). `flushPersist()` pour forcer immédiatement (ex: fermeture Mode Terrain).
+- **Tests** : `tests/runner.html` ouvert dans le navigateur. On ajoute des tests quand la logique est subtile (parsing URLs FFF, mapping catégories, agrégation multi-équipes).
+
+---
+
+## 🧠 Points chauds / pièges connus
+
+1. **`loadAll()` et `reloadAppFromStorage()`** reconstruisent `state.data` depuis localStorage. **ATTENTION** : ne pas écraser les clés top-level hors CATS (`_exercises` notamment). Fix v8.47.0 : boucle `Object.keys(parsed).forEach` qui préserve.
+
+2. **Sync Supabase au boot** peut écraser les données locales si le push précédent a échoué. Fix v8.48.0 dans `sync-supabase.js` → `mergeStatePreserveExercises()` qui garde les clés locales non-catégorielles si le remote ne les a pas.
+
+3. **PATCH Supabase renvoie parfois 500** (payload trop gros avec les photos base64 d'exos). Pas encore résolu — à creuser : regarder la taille de la colonne `data` Supabase ou passer les photos dans un bucket Storage séparé.
+
+4. **CACHE_VERSION pas bumpée = navigateur sert la vieille version**. 99% des "ça marche pas chez moi après ton fix" viennent de là. Toujours bump + hard refresh + check `caches.keys().then(console.log)` en console pour valider.
+
+5. **Netlify Functions `fff-proxy`** renvoient parfois du HTML (page d'erreur) quand FFF rate-limit. On a un fallback sur `data/standings.json` (scrapé par GitHub Actions).
+
+6. **J'édite dans un worktree** (`.claude/worktrees/wizardly-kilby-53ff99/`), et la branche est en avance d'un nom différent de `main`. Pour déployer : `git push origin HEAD:main`.
+
+---
+
+## 🧭 Direction stratégique actuelle
+
+J'ai fait un gros audit stratégique récemment. J'ai choisi :
+- **Chemin 1 — Approfondir pédagogique** (plutôt qu'élargir vers nutrition/blessures/etc.)
+- Sous-chemin **A — Bibliothèque d'exercices** comme fondation
+
+**Déjà fait :**
+- v8.44.0 : Bibliothèque CRUD complète (exos avec titre, cat, thème, principes FFF, durée, consigne, variantes, matériel, tags)
+- v8.45.0 : Upload photo/schéma (resize canvas → base64 JPEG)
+- v8.46.0 : Bouton seed 5 exos exemples dans l'état vide
+- v8.47.0 : Fix persistance `_exercises` dans loadAll
+- v8.48.0 : Fix sync Supabase préservant `_exercises` local
+- v8.49.0 : **Affichage des exos importés sur la fiche PDF** (panneau Séance de droite, en cartes avec photo) — à la place du placeholder "capture d'écran"
+
+**Reste à faire (Phase 2 Chemin 1) :**
+- B — Plan de saison pédagogique (où en est-on des principes FFF ?)
+- C — Carnet pédagogique PDF (export annuel propre pour l'éducateur suivant)
+- D — Analyse par groupe (qui travaille quoi, avec qui)
+
+**Autres TODOs qui traînent :**
+- Audit mobile iPhone (postponé, j'ai pas d'iPhone sous la main)
+- `git rm` définitif de 10+2 fichiers `.js` dormants (déjà commentés dans sw.js)
+- Potentiellement split app.js en 3 (vues/handlers/render) — pas urgent
+
+---
+
+## 💬 Comment j'aime bosser avec toi
+
+- **Pragmatique** : pas de refacto pour le plaisir. Si ça marche et c'est lisible, on touche pas.
+- **Réponds en français**, concis. Évite les paragraphes de politesse.
+- **Montre-moi les diffs** / colle les blocs modifiés quand c'est utile, mais pas tout le fichier.
+- **Bump SW** à chaque modif qui touche JS/CSS/HTML, systématiquement.
+- **Teste avant d'affirmer que c'est fini.** Si un bug est subtil, tu ouvres `tests/runner.html` ou tu me donnes une ligne console à taper (`state.data._exercises?.length` par ex).
+- **Quand je dis "ça marche pas"**, ta première question c'est "quelle version du SW est chargée ?" (via `caches.keys().then(console.log)` ou `navigator.serviceWorker.controller.scriptURL`).
+- **Je déploie manuellement** via `git push origin HEAD:main` → Netlify auto-déploie en 1 min.
+- Si tu proposes une archi lourde (framework, build step, nouveau backend), **justifie fort** ou n'y touche pas.
+
+---
+
+## 🔑 Infos accès (à me demander si besoin)
+
+- **Supabase** : URL + clé anon stockées dans localStorage côté client (configurées via modal). Table `ptits_verts`, RLS activée, policies anon.
+- **Netlify** : site `ptits-verts` (ou similaire), déploie depuis la branche `main` du repo.
+- **GitHub** : repo perso Axel. Workflow `.github/workflows/scrape-*.yml` tourne la nuit pour les classements FFF.
+
+---
+
+## 📂 Où lire en premier quand tu arrives
+
+1. `index.html` — pour voir l'ordre de chargement et la structure HTML
+2. `app.js` lignes 1-200 — state, config, utils
+3. `sw.js` — version actuelle + liste des assets
+4. `pre-seance.js` et `exercises-library.js` — le chantier en cours
+5. Ce fichier (HANDOFF.md) — si tu l'as oublié
+
+Bonne continuation. — Axel
