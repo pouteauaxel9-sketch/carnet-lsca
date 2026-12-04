@@ -210,21 +210,24 @@
       ? `· Utilisé ${ex.usedCount}×`
       : '';
     return `
-      <article class="ex-card" data-ex-action="view" data-id="${h(ex.id)}">
-        <div class="ex-card-head">
-          <div class="ex-card-title">${h(ex.title)}</div>
-          <div class="ex-card-duree">${ex.duree || '—'}'</div>
-        </div>
-        <div class="ex-card-meta">
-          ${catBadges}
-          ${ex.theme ? `<span class="ex-card-theme">🎯 ${h(ex.theme)}</span>` : ''}
-        </div>
-        ${ex.consigne ? `<div class="ex-card-consigne">${h(ex.consigne.slice(0, 150))}${ex.consigne.length > 150 ? '…' : ''}</div>` : ''}
-        <div class="ex-card-footer">
-          <span class="ex-card-sub">${principesStr} ${usedStr}</span>
-          <div class="ex-card-actions">
-            <button class="ex-mini-btn" type="button" data-ex-action="edit" data-id="${h(ex.id)}" onclick="event.stopPropagation()">✏ Éditer</button>
-            <button class="ex-mini-btn danger" type="button" data-ex-action="delete" data-id="${h(ex.id)}" onclick="event.stopPropagation()">🗑</button>
+      <article class="ex-card ${ex.photo ? 'has-photo' : ''}" data-ex-action="view" data-id="${h(ex.id)}">
+        ${ex.photo ? `<div class="ex-card-photo"><img src="${ex.photo}" alt="Schéma ${h(ex.title)}"></div>` : ''}
+        <div class="ex-card-body">
+          <div class="ex-card-head">
+            <div class="ex-card-title">${h(ex.title)}</div>
+            <div class="ex-card-duree">${ex.duree || '—'}'</div>
+          </div>
+          <div class="ex-card-meta">
+            ${catBadges}
+            ${ex.theme ? `<span class="ex-card-theme">🎯 ${h(ex.theme)}</span>` : ''}
+          </div>
+          ${ex.consigne ? `<div class="ex-card-consigne">${h(ex.consigne.slice(0, 120))}${ex.consigne.length > 120 ? '…' : ''}</div>` : ''}
+          <div class="ex-card-footer">
+            <span class="ex-card-sub">${principesStr} ${usedStr}</span>
+            <div class="ex-card-actions">
+              <button class="ex-mini-btn" type="button" data-ex-action="edit" data-id="${h(ex.id)}" onclick="event.stopPropagation()">✏</button>
+              <button class="ex-mini-btn danger" type="button" data-ex-action="delete" data-id="${h(ex.id)}" onclick="event.stopPropagation()">🗑</button>
+            </div>
           </div>
         </div>
       </article>`;
@@ -297,6 +300,22 @@
             <input type="text" class="ex-input" value="${(d.principes || []).join(', ')}"
                    data-ex-action="set-principes" placeholder="Ex: 4, 7, 12">
           </div>
+
+          <div class="ex-form-row ex-form-row-full">
+            <label>📸 Visuel / schéma de l'exercice</label>
+            ${d.photo
+              ? `<div class="ex-photo-preview">
+                   <img src="${d.photo}" alt="Schéma de l'exercice">
+                   <button class="btn btn-ghost" type="button" data-ex-action="remove-photo">🗑 Retirer l'image</button>
+                 </div>`
+              : `<label class="ex-photo-upload-btn">
+                   📎 Choisir une image (depuis photos / tirée d'écran)
+                   <input type="file" accept="image/*" data-ex-action="upload-photo" style="display:none">
+                 </label>
+                 <p style="font-size:11px;color:#94a3b8;margin-top:4px">
+                   Photo du schéma au tableau, capture d'écran de ton PDF, croquis pris au stylo...
+                 </p>`}
+          </div>
         </div>
       </div>
       <div class="modal-footer">
@@ -320,6 +339,14 @@
             ${ex.theme ? ' · 🎯 ' + h(ex.theme) : ''}
           </div>
         </div>
+
+        ${ex.photo ? `
+          <section style="margin-top:16px">
+            <div class="card-kicker">Visuel</div>
+            <div class="ex-view-photo">
+              <img src="${ex.photo}" alt="Schéma de ${h(ex.title)}">
+            </div>
+          </section>` : ''}
 
         ${ex.consigne ? `
           <section style="margin-top:16px">
@@ -421,6 +448,44 @@
       render();
       return true;
     }
+    if (a === 'upload-photo') {
+      // v8.45.0 : upload image → resize max 1000px → base64 → stocké dans draft.photo
+      const file = el.files?.[0];
+      if (!file) return true;
+      if (!/^image\//.test(file.type)) {
+        toast('⚠ Format non supporté — utilise une image');
+        return true;
+      }
+      const reader = new FileReader();
+      reader.onload = function(ev) {
+        const img = new Image();
+        img.onload = function() {
+          const MAX = 1000;
+          let w = img.width, hH = img.height;
+          if (w > MAX || hH > MAX) {
+            const r = Math.min(MAX / w, MAX / hH);
+            w = Math.round(w * r); hH = Math.round(hH * r);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = hH;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, hH);
+          const b64 = canvas.toDataURL('image/jpeg', 0.85);
+          if (!modal.draft) modal.draft = {};
+          modal.draft.photo = b64;
+          render();
+          toast('📸 Image ajoutée');
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+      return true;
+    }
+    if (a === 'remove-photo') {
+      if (modal.draft) modal.draft.photo = null;
+      render();
+      return true;
+    }
     if (a === 'set-principes') {
       if (!modal.draft) modal.draft = {};
       modal.draft.principes = String(el.value || '')
@@ -475,6 +540,14 @@
     const t = e.target;
     if (t?.dataset?.exAction === 'search' || t?.dataset?.exAction === 'set-draft'
         || t?.dataset?.exAction === 'set-principes') {
+      handleAction(t, e);
+    }
+  });
+
+  // v8.45.0 : listener change pour l'input file upload-photo
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t?.dataset?.exAction === 'upload-photo') {
       handleAction(t, e);
     }
   });
