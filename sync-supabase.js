@@ -228,6 +228,30 @@
     pushTimer = setTimeout(() => { pushTimer = null; pushNow(); }, PUSH_DEBOUNCE_MS);
   }
 
+  /* ── Merge helpers ───────────────────────────────────── */
+
+  // v8.48.0 : quand on pull un cfb6_state distant, préserve les clés top-level
+  // non-catégorielles locales (ex: _exercises de la bibliothèque) si le remote
+  // ne les contient pas ou les a vides. Empêche la bibliothèque d'être écrasée
+  // tant que le push n'a pas réussi à les propager au cloud.
+  function mergeStatePreserveExercises(remoteState) {
+    if (!remoteState || typeof remoteState !== 'object') return remoteState;
+    let localState = null;
+    try { localState = JSON.parse(localStorage.getItem('cfb6_state') || 'null'); }
+    catch { localState = null; }
+    if (!localState || typeof localState !== 'object') return remoteState;
+    const PRESERVE_KEYS = ['_exercises'];
+    const merged = { ...remoteState };
+    PRESERVE_KEYS.forEach(k => {
+      const localVal = localState[k];
+      const remoteVal = remoteState[k];
+      const localHas = Array.isArray(localVal) && localVal.length > 0;
+      const remoteHas = Array.isArray(remoteVal) && remoteVal.length > 0;
+      if (localHas && !remoteHas) merged[k] = localVal;
+    });
+    return merged;
+  }
+
   /* ── Bootstrap au chargement de l'app ───────────────── */
 
   async function bootstrap() {
@@ -245,7 +269,10 @@
         // Format multi-clés : compare chaque clé et restaure si différente
         SYNC_KEYS.forEach(k => {
           if (remoteBlob[k] === undefined) return;
-          const remoteStr = JSON.stringify(remoteBlob[k]);
+          let remoteVal = remoteBlob[k];
+          // v8.48.0 : préserver _exercises local si absent/vide côté remote
+          if (k === 'cfb6_state') remoteVal = mergeStatePreserveExercises(remoteVal);
+          const remoteStr = JSON.stringify(remoteVal);
           const localStr = localStorage.getItem(k) || '';
           if (remoteStr !== localStr) {
             localStorage.setItem(k, remoteStr);
@@ -254,7 +281,8 @@
         });
       } else {
         // Ancien format (juste state.data) : fusion par catégorie dans cfb6_state
-        const remoteStr = JSON.stringify(remoteBlob);
+        const merged = mergeStatePreserveExercises(remoteBlob);
+        const remoteStr = JSON.stringify(merged);
         const localStr = localStorage.getItem('cfb6_state') || '';
         if (remoteStr !== localStr) {
           localStorage.setItem('cfb6_state', remoteStr);

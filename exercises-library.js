@@ -1,5 +1,5 @@
 /**
- * exercises-library.js — Bibliothèque d'exercices réutilisables (v8.44.0)
+ * exercises-library.js — Bibliothèque d'exercices réutilisables (v8.46.0 + seed)
  *
  * Stocke les exos que tu as utilisés avec consigne, variantes, durée, principes FFF.
  * Permet de les réutiliser d'une séance à l'autre sans réinventer la roue.
@@ -176,6 +176,12 @@
             ? 'Aucun exo ne correspond à ce filtre.'
             : 'Aucun exercice enregistré. Clique <strong>+ Nouvel exercice</strong> pour démarrer ta bibliothèque.'}
         </p>
+        ${!search && !cat ? `
+          <p style="margin-top:12px">
+            <button class="btn btn-ghost" type="button" data-ex-action="seed-samples">
+              🌱 Ajouter 5 exemples de test
+            </button>
+          </p>` : ''}
       </div>
     ` : `
       <div class="ex-list">
@@ -385,6 +391,69 @@
 
   /* ── Actions ─────────────────────────────────────────── */
 
+  /* ── Seed exemples de test ──────────────────────────── */
+
+  function seedSampleExercises() {
+    const samples = [
+      {
+        title: 'Toro 5v2 en carré',
+        cat: ['u11', 'u13'],
+        theme: 'Conservation collective',
+        principes: [4, 7],
+        duree: 15,
+        consigne: 'Carré de 10x10m. 5 joueurs à l\'extérieur conservent le ballon face à 2 défenseurs au centre. 2 touches max. Changement de défenseurs toutes les 2 min ou quand le ballon sort.',
+        variantes: '1 touche seulement · Agrandir/réduire le carré · 6v2 pour faciliter · 4v2 pour densifier',
+        materiel: '4 cônes, 1 ballon, chasubles',
+        tags: ['conservation', 'echauffement'],
+      },
+      {
+        title: 'Jonglerie progression',
+        cat: ['u11', 'u13'],
+        theme: 'Technique individuelle',
+        principes: [1],
+        duree: 10,
+        consigne: 'Chaque joueur avec 1 ballon. Enchaîner : 10 jonglages pied droit, 10 pied gauche, 10 cuisse, 10 tête. Celui qui réussit tout gagne un défi bonus.',
+        variantes: 'Alterner pied droit/gauche à chaque touche · En déplacement · En binôme face à face',
+        materiel: '1 ballon par joueur',
+        tags: ['technique', 'echauffement'],
+      },
+      {
+        title: 'Jeu de passe en mouvement',
+        cat: ['u13'],
+        theme: 'Qualité de passe + appel',
+        principes: [4, 5, 8],
+        duree: 20,
+        consigne: 'Zone 20x20m, 8 joueurs 1 ballon. Passer et bouger (donne et va). 2 touches max. Variantes d\'appel : croisé, dans le dos, en soutien.',
+        variantes: '1 touche · Ajouter 1 défenseur neutre · Imposer un type d\'appel',
+        materiel: '4 plots, 1 ballon',
+        tags: ['passe', 'mouvement'],
+      },
+      {
+        title: 'Conservation 4v4 + 2 jokers',
+        cat: ['u13'],
+        theme: 'Supériorité numérique',
+        principes: [4, 7, 12],
+        duree: 20,
+        consigne: 'Terrain 25x20m. 4v4 avec 2 jokers extérieurs qui jouent avec l\'équipe en possession. But : 10 passes consécutives = 1 point. Changer les jokers toutes les 3 min.',
+        variantes: '1 seul joker · Jokers à l\'intérieur · Ajouter mini-buts pour transition',
+        materiel: '8 plots, chasubles 2 couleurs, 1 ballon',
+        tags: ['conservation', 'supériorité'],
+      },
+      {
+        title: 'Match réduit à thème',
+        cat: ['u11', 'u13'],
+        theme: 'Jeu final',
+        principes: [4, 7, 15],
+        duree: 20,
+        consigne: '4v4 ou 5v5 sur demi-terrain avec 2 petits buts. Consigne tournante toutes les 5 min : passe obligatoire avant tir, 3 passes avant de marquer, un joueur libre qui joue avec l\'équipe en possession.',
+        variantes: 'Grand terrain · Avec gardiens · Imposer un pied faible',
+        materiel: '4 mini-buts ou plots, chasubles, 1 ballon',
+        tags: ['jeu', 'final'],
+      },
+    ];
+    samples.forEach(s => createExercise(s));
+  }
+
   function handleAction(el, event) {
     if (!el?.dataset) return false;
     const a = el.dataset.exAction;
@@ -506,6 +575,12 @@
       }
       modal.mode = 'list';
       modal.draft = null;
+      render();
+      return true;
+    }
+    if (a === 'seed-samples') {
+      seedSampleExercises();
+      toast('🌱 5 exemples ajoutés');
       render();
       return true;
     }

@@ -2214,6 +2214,10 @@ function loadAll() {
       if (parsed && typeof parsed === 'object') {
         state.data = {};
         CATS.forEach(cat => { state.data[cat] = parsed[cat] || {}; });
+        // v8.47.0 : préserver les clés top-level hors catégories (ex: _exercises de la bibliothèque)
+        Object.keys(parsed).forEach(k => {
+          if (!CATS.includes(k) && !(k in state.data)) state.data[k] = parsed[k];
+        });
       }
     }
   } catch (error) {
@@ -2836,6 +2840,10 @@ window.reloadAppFromStorage = function reloadAppFromStorage() {
       if (parsed && typeof parsed === 'object') {
         state.data = {};
         CATS.forEach(cat => { state.data[cat] = parsed[cat] || {}; });
+        // v8.47.0 : préserver les clés top-level hors catégories (ex: _exercises de la bibliothèque)
+        Object.keys(parsed).forEach(k => {
+          if (!CATS.includes(k) && !(k in state.data)) state.data[k] = parsed[k];
+        });
       }
     }
     CATS.forEach(cat => {

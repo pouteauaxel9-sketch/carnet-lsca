@@ -22,7 +22,7 @@
  *  - APIs externes : network-only
  */
 
-const CACHE_VERSION = 'v8.45.0-bibliotheque-exercices-photo-schema';
+const CACHE_VERSION = 'v8.48.0-preserve-exercices-vs-supabase-pull';
 const STATIC_CACHE  = 'cfb-static-'  + CACHE_VERSION;
 const RUNTIME_CACHE = 'cfb-runtime-' + CACHE_VERSION;
 
