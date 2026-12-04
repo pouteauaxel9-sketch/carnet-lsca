@@ -169,7 +169,10 @@
     render();
   }
 
-  function close() { modal = null; render(); }
+  function close() {
+    modal = null; render();
+    if (state().view === 'pedago') utils().renderMain?.(); // v8.53.0 : rafraîchit la page Pédagogie
+  }
 
   function render() {
     let el = document.querySelector('#season-plan-root');
@@ -474,10 +477,95 @@
     return false;
   }
 
+  /* ── Page « Pédagogie » (onglet de la barre du haut, v8.53.0) ── */
+
+  // Regroupe les 3 outils pédagogiques (avant : cachés dans le menu ⋯)
+  function renderHub(cat) {
+    cat = cat || state().cat || 'u13';
+    const season = state().season || '';
+    const catLbl = (window.CAT_LABELS?.[cat] || cat).toUpperCase();
+    const agg = aggregate(loadSessions(), exLookup, cat, season);
+    const ps = principles();
+    const covered = ps.filter(p => agg.rows[p.num]?.count > 0).length;
+    const today = todayIso();
+    const cycle = sortedCycles(cat, season).find(c => today >= c.start && today <= c.end);
+    const nextCycle = !cycle && sortedCycles(cat, season).find(c => c.start > today);
+    const neverPrio = ps.filter(p => p.priority?.[cat] === 'prioritaire' && !(agg.rows[p.num]?.count));
+    const allEx = window.ExercisesLibrary?.getAll?.() || [];
+    const catEx = allEx.filter(e => Array.isArray(e.cat) && e.cat.includes(cat)).length;
+    const CATS = window.CATS || ['u13'];
+
+    const cycleHtml = cycle ? `
+      <div class="pg-cycle">
+        <div class="pg-cycle-head">
+          <span class="pg-pill">Cycle en cours</span>
+          <strong>${h(cycle.label)}</strong>
+          <span class="pg-muted">${fmtDate(cycle.start)} → ${fmtDate(cycle.end)}</span>
+        </div>
+        <div class="pg-cycle-princ">
+          ${(cycle.principes || []).length ? cycle.principes.map(n => {
+            const p = ps.find(x => x.num === Number(n));
+            const k = countBetween(agg.rows[n], cycle.start, cycle.end);
+            return `<span class="sp-chip ${k ? 'ok' : 'todo'}">#${n} ${h(p?.label || '')} · ${k} séance${k > 1 ? 's' : ''}</span>`;
+          }).join('') : '<span class="pg-muted">Aucun principe ciblé dans ce cycle.</span>'}
+        </div>
+        ${cycle.note ? `<p class="pg-muted" style="margin-top:6px">${h(cycle.note)}</p>` : ''}
+      </div>` : `
+      <div class="pg-cycle pg-cycle-empty">
+        <strong>Aucun cycle en cours.</strong>
+        <span class="pg-muted">${nextCycle ? `Prochain : ${h(nextCycle.label)} le ${fmtDate(nextCycle.start)}.` : 'Un cycle = une période + les principes à travailler. Ils remontent en tête dans la Fiche pré-séance.'}</span>
+        <button class="btn btn-ghost" type="button" data-action="open-season-plan">🗓 Définir un cycle</button>
+      </div>`;
+
+    return `
+      <div class="pg-shell">
+        <header class="pg-head">
+          <div>
+            <div class="card-kicker">Saison ${h(season)}</div>
+            <h1 class="pg-title">Pédagogie <span class="bilans-cat">${h(catLbl)}</span></h1>
+            <p class="pg-sub">Tes exercices, les principes de jeu travaillés et le bilan de fin de saison.</p>
+          </div>
+          <nav class="pg-cats" aria-label="Catégorie">
+            ${CATS.map(c => `<button class="ex-cat-chip ${c === cat ? 'on' : ''}" type="button"
+                data-action="set-dashboard-cat" data-cat="${h(c)}">${h(window.CAT_LABELS?.[c] || c.toUpperCase())}</button>`).join('')}
+          </nav>
+        </header>
+
+        ${cycleHtml}
+
+        ${neverPrio.length ? `
+          <div class="pg-alert">
+            ⚠ Principes <strong>prioritaires en ${h(catLbl)}</strong> jamais travaillés cette saison :
+            ${neverPrio.map(p => `<span class="sp-chip todo">#${p.num} ${h(p.label)}</span>`).join(' ')}
+          </div>` : ''}
+
+        <div class="pg-tools">
+          <button class="pg-tool" type="button" data-action="open-exercises-library">
+            <span class="pg-tool-icon">📚</span>
+            <span class="pg-tool-name">Bibliothèque d'exercices</span>
+            <span class="pg-tool-desc">Tes exos réutilisables : consigne, variantes, schéma, principes FFF. À importer dans la Fiche pré-séance.</span>
+            <span class="pg-tool-stat"><strong>${allEx.length}</strong> exercice${allEx.length > 1 ? 's' : ''} · ${catEx} pour ${h(catLbl)}</span>
+          </button>
+          <button class="pg-tool" type="button" data-action="open-season-plan">
+            <span class="pg-tool-icon">🗓</span>
+            <span class="pg-tool-name">Plan de saison</span>
+            <span class="pg-tool-desc">Les 9 principes de jeu FFF travaillés mois par mois, et tes cycles prévus.</span>
+            <span class="pg-tool-stat"><strong>${covered}/9</strong> principes abordés · ${agg.sessionsCount} séance${agg.sessionsCount > 1 ? 's' : ''}</span>
+          </button>
+          <button class="pg-tool" type="button" data-action="open-pedago-book">
+            <span class="pg-tool-icon">📘</span>
+            <span class="pg-tool-name">Carnet pédagogique</span>
+            <span class="pg-tool-desc">Le PDF de fin de saison à transmettre à l'éducateur suivant.</span>
+            <span class="pg-tool-stat">Principes · séances · exos · effectif</span>
+          </button>
+        </div>
+      </div>`;
+  }
+
   /* ── Exports & hooks ────────────────────────────────── */
 
   window.SeasonPlanModule = {
-    open, close, handleAction, getPrinciplesForDate,
+    open, close, handleAction, getPrinciplesForDate, renderHub,
     aggregate, seasonBounds, seasonOfDate,
   };
 

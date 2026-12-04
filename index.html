@@ -45,32 +45,37 @@
         <span class="mab-icon">⋯</span>
       </button>
       <div class="more-menu" id="more-menu" hidden role="menu">
+        <!-- v8.53.0 : menu rangé par sections. Les outils pédagogiques sont dans l'onglet Pédagogie. -->
         <div class="more-menu-section">
-          <label class="more-menu-label" for="season-sel">Saison</label>
+          <label class="more-menu-label" for="season-sel">Saison affichée</label>
           <select class="season-sel" id="season-sel" aria-label="Choix de la saison"></select>
         </div>
+
         <div class="more-menu-divider"></div>
-        <button class="more-menu-item" type="button" id="refresh-btn" role="menuitem">🔄 <span>Actualiser</span></button>
-        <button class="more-menu-item" type="button" id="export-xlsx-btn" role="menuitem" title="Exporter en Excel">📊 <span>Exporter Excel</span></button>
-        <button class="more-menu-item install-chip" type="button" data-action="install-pwa" id="install-pwa-item" hidden role="menuitem">📱 <span>Installer l'app</span></button>
-        <div class="more-menu-divider"></div>
+        <div class="more-menu-label">Synchronisation entre appareils</div>
         <div class="more-menu-sync">
           <div id="sync-status-line" class="sync-status-line"><span class="sync-dot sync-dot-off"></span> Sync désactivée</div>
           <div class="sync-actions-row">
-            <button class="sync-mini-btn" type="button" data-action="sync-pull-now" title="Récupérer les modifs distantes maintenant">↓ Récupérer</button>
-            <button class="sync-mini-btn" type="button" data-action="sync-push-now" title="Envoyer les modifs locales maintenant">↑ Envoyer</button>
-            <button class="sync-mini-btn" type="button" data-action="open-sync-config" title="Config">⚙</button>
+            <button class="sync-mini-btn" type="button" data-action="sync-pull-now" title="Récupérer les modifs faites sur un autre appareil">↓ Récupérer</button>
+            <button class="sync-mini-btn" type="button" data-action="sync-push-now" title="Envoyer les modifs de cet appareil">↑ Envoyer</button>
+            <button class="sync-mini-btn" type="button" data-action="open-sync-config" title="Configurer la synchro (Supabase)">⚙</button>
           </div>
         </div>
+
         <div class="more-menu-divider"></div>
-        <button class="more-menu-item" type="button" data-action="open-exercises-library" role="menuitem">📚 <span>Bibliothèque d'exercices</span></button>
-        <button class="more-menu-item" type="button" data-action="open-season-plan" role="menuitem">🗓 <span>Plan de saison</span></button>
-        <button class="more-menu-item" type="button" data-action="open-pedago-book" role="menuitem">📘 <span>Carnet pédagogique PDF</span></button>
-        <button class="more-menu-item" type="button" data-action="open-config-fff" role="menuitem">⚙️ <span>Config championnats FFF</span></button>
-        <button class="more-menu-item" type="button" data-action="clear-old-observations" role="menuitem" title="Supprime les observations post-match de la saison en cours (données legacy pollueuses)">🧹 <span>Vider observations saison</span></button>
+        <div class="more-menu-label">Sauvegarde &amp; export</div>
+        <button class="more-menu-item" type="button" data-action="trigger-export-json" role="menuitem">💾 <span>Sauvegarder (fichier JSON)</span></button>
+        <button class="more-menu-item" type="button" data-action="trigger-import" role="menuitem">📂 <span>Restaurer une sauvegarde</span></button>
+        <button class="more-menu-item" type="button" id="export-xlsx-btn" role="menuitem" title="Exporter les joueurs en Excel">📊 <span>Exporter en Excel</span></button>
+
         <div class="more-menu-divider"></div>
-        <button class="more-menu-item" type="button" data-action="trigger-import" role="menuitem">📂 <span>Importer JSON</span></button>
-        <button class="more-menu-item" type="button" data-action="trigger-export-json" role="menuitem">💾 <span>Exporter JSON</span></button>
+        <div class="more-menu-label">Réglages</div>
+        <button class="more-menu-item" type="button" id="refresh-btn" role="menuitem">🔄 <span>Actualiser les classements FFF</span></button>
+        <button class="more-menu-item" type="button" data-action="open-config-fff" role="menuitem">⚙️ <span>Championnats FFF (liens)</span></button>
+        <button class="more-menu-item install-chip" type="button" data-action="install-pwa" id="install-pwa-item" hidden role="menuitem">📱 <span>Installer l'app</span></button>
+
+        <div class="more-menu-divider"></div>
+        <button class="more-menu-item more-menu-danger" type="button" data-action="clear-old-observations" role="menuitem" title="Supprime les anciennes observations post-match de la saison en cours (données d'un ancien module)">🧹 <span>Vider les anciennes observations</span></button>
       </div>
       <input id="import-file" class="sr-only" type="file" accept="application/json">
     </div>

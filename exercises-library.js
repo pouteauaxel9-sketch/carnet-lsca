@@ -118,6 +118,8 @@
   function close() {
     modal = null;
     render();
+    // v8.53.0 : rafraîchit les compteurs de la page Pédagogie
+    if (state().view === 'pedago') utils().renderMain?.();
   }
 
   function render() {

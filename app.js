@@ -593,7 +593,7 @@ async function ensureFffStandings(cat) {
     // - dashboard (carte Classements)
     // - team (vue équipe avec sa poule)
     // - bilans (vue par équipes)
-    if (['dashboard', 'team', 'bilans'].includes(state.view)) renderAll();
+    if (['dashboard', 'team', 'bilans', 'pedago'].includes(state.view)) renderAll();
   } finally {
     state.fffFetchingFor[cat] = false;
   }
@@ -684,6 +684,7 @@ function renderPrimaryNav() {
   const items = [
     { key:'dashboard',  label:'Accueil' },
     { key:'player',     label:'Joueurs' },
+    { key:'pedago',     label:'Pédagogie' }, // v8.53.0 : bibliothèque + plan de saison + carnet
     { key:'bilans',     label:'Bilans' },
   ];
 
@@ -705,11 +706,8 @@ function renderSeasonOptions() {
 }
 
 function renderFilters() {
-  const items = [
-    { key:'tous',       label:'Tous' },
-    { key:'evalues',    label:'Évalués' },
-    { key:'non-evalues',label:'Non évalués' }
-  ];
+  // v8.53.0 : filtres Évalués / Non évalués retirés (évaluation supprimée en v8.15 → trompeur)
+  if (state.filt === 'evalues' || state.filt === 'non-evalues') state.filt = 'tous';
 
   const posteOptions = ['', ...POSTES].map(p =>
     `<option value="${h(p)}" ${state.filtPoste === p ? 'selected' : ''}>${p ? h(p) : 'Tous postes'}</option>`
@@ -729,12 +727,6 @@ function renderFilters() {
     </button>`).join('');
 
   q('#sb-filters').innerHTML = `
-    <div class="ftag-row">
-      ${items.map(item => `
-        <button class="ftag ${state.filt === item.key ? 'on' : ''}" type="button"
-          data-action="set-filter" data-filter="${h(item.key)}">${h(item.label)}</button>
-      `).join('')}
-    </div>
     <div class="ftag-row">
       <select class="ftag-select" data-action="set-poste-filter-select" aria-label="Filtrer par poste">
         ${posteOptions}
@@ -843,9 +835,11 @@ function renderList() {
     const col = avCol(pid);
     const prof = state.data[state.cat][pid]?.profil;
     // v8.36.0 : plus de score eval → simplifie la sous-ligne (jonglerie ou "Aucune saisie")
-    const sub = player.seasons[state.season] != null
-      ? 'Jonglerie ' + player.seasons[state.season]
-      : 'Aucune saisie';
+    // v8.53.0 : équipe en premier (info utile), plus de "Aucune saisie" (faisait croire à un manque)
+    const parts = [];
+    if (prof?.team) parts.push(prof.team);
+    if (player.seasons[state.season] != null) parts.push('Jonglerie ' + player.seasons[state.season]);
+    const sub = parts.join(' · ');
 
     return `
       <button class="pli ${state.selPlayer === pid && state.view === 'player' ? 'on' : ''}" type="button" data-action="select-player" data-player="${h(pid)}" data-alpha="${h((pid.charAt(0) || '?').toUpperCase())}">
@@ -854,7 +848,7 @@ function renderList() {
         </div>
         <div class="pli-info">
           <div class="pli-name">${h(pid)}</div>
-          <div class="pli-sub">${h(sub)}</div>
+          ${sub ? `<div class="pli-sub">${h(sub)}</div>` : ''}
         </div>
       </button>
     `;
@@ -880,17 +874,18 @@ function renderSyncBadge(supabaseConfig) {
     const days = Math.floor((Date.now() - d.getTime()) / 86400000);
     const dateStr = d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
     const cls = days <= 2 ? 'sync-ok' : days <= 7 ? 'sync-warn' : 'sync-local';
-    const label = days === 0 ? 'Scrape aujourd\'hui'
-                : days === 1 ? 'Scrape hier'
-                : days <= 7 ? 'Scrape il y a ' + days + 'j'
-                : 'Scrape ancien (' + dateStr + ')';
-    scrapedBadge = `<span class="sync-badge ${cls}" title="Dernière mise à jour des feeds FFF par le scraper (cron hebdo lundi)">📡 ${h(label)}</span>`;
+    // v8.53.0 : libellés compréhensibles (plus de "scrape")
+    const label = days === 0 ? 'Classements FFF à jour'
+                : days === 1 ? 'Classements FFF d\'hier'
+                : days <= 7 ? 'Classements FFF il y a ' + days + ' j'
+                : 'Classements FFF du ' + dateStr;
+    scrapedBadge = `<span class="sync-badge ${cls}" title="Dernière récupération automatique des classements FFF (chaque lundi)">📡 ${h(label)}</span>`;
   } else {
-    scrapedBadge = `<span class="sync-badge sync-warn" title="Le scraper FFF n'a jamais tourné ou les feeds ne sont pas accessibles">📡 Pas de scrape</span>`;
+    scrapedBadge = `<span class="sync-badge sync-warn" title="Les classements FFF n'ont pas encore été récupérés">📡 Classements FFF indisponibles</span>`;
   }
 
   if (!supabaseConfig.configured) {
-    return `${scrapedBadge}<span class="sync-badge sync-local">Données locales</span>`;
+    return `${scrapedBadge}<span class="sync-badge sync-local" title="Synchro cloud désactivée : les données restent sur cet appareil">💾 Données sur cet appareil</span>`;
   }
   if (state.remoteClubData) {
     const label = state.lastRefreshAt
@@ -999,7 +994,7 @@ function renderCategoryAccessCard(categories) {
   return `
     <section class="dashboard-card">
       <div class="card-head">
-        <div><div class="card-kicker">Catégories</div><h2>Accès effectifs</h2></div>
+        <div><div class="card-kicker">Catégories</div><h2>Effectifs par catégorie</h2></div>
       </div>
       <div class="category-cards">
         ${categories.map(cat => {
@@ -1011,8 +1006,7 @@ function renderCategoryAccessCard(categories) {
                 <span>${info.teamsCount} équipes</span>
               </div>
               <div class="category-card-body">
-                <div>${info.count} joueurs</div>
-                <div>${info.evaluated} évalués</div>
+                <div>${info.count} joueur${info.count > 1 ? 's' : ''}</div>
               </div>
             </button>`;
         }).join('')}
@@ -1628,7 +1622,7 @@ function renderPlayerEmptyState() {
     <div class="empty-state empty-state-rich">
       <div class="empty-icon">👤</div>
       <h2 style="margin:8px 0 4px">Sélectionne un joueur</h2>
-      <p>Choisis un joueur dans la liste à gauche pour voir sa fiche, ses évaluations et générer son bilan PDF.</p>
+      <p>Choisis un joueur dans la liste à gauche pour voir sa fiche : profil, présences, jonglerie, stats de match.</p>
       ${recent.length ? `
         <div class="empty-recent">
           <div class="empty-recent-title">Accès rapide${recent.length > 1 ? 's' : ''} :</div>
@@ -1761,6 +1755,9 @@ function renderMain() {
   else if (state.view === 'bilans') {
     el.innerHTML = renderBilansMegaView();
   }
+  else if (state.view === 'pedago') {
+    el.innerHTML = window.SeasonPlanModule?.renderHub?.(state.cat) || '<p>Module pédagogie non chargé.</p>';
+  }
   else el.innerHTML = renderDashboard();
 
   if (state.view === 'player' && state.selPlayer) {
@@ -1878,7 +1875,7 @@ function renderAll() {
   renderSidebar();
   renderMain();
   q('#sb-search').value = state.search;
-  q('#refresh-btn').textContent = state.remoteStatus === 'refreshing' ? 'Actualisation...' : 'Actualiser';
+  q('#refresh-btn').textContent = state.remoteStatus === 'refreshing' ? '🔄 Actualisation…' : '🔄 Actualiser les classements FFF';
   q('#refresh-btn').disabled = state.remoteStatus === 'refreshing';
 }
 
