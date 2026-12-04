@@ -22,7 +22,7 @@
  *  - APIs externes : network-only
  */
 
-const CACHE_VERSION = 'v8.43.0-fix-click-match-apostrophe';
+const CACHE_VERSION = 'v8.44.1-bibliotheque-exercices-import-preseance';
 const STATIC_CACHE  = 'cfb-static-'  + CACHE_VERSION;
 const RUNTIME_CACHE = 'cfb-runtime-' + CACHE_VERSION;
 
@@ -57,6 +57,7 @@ const STATIC_ASSETS = [
   './config-fff.js',
   './match-stats.js',
   './pre-seance.js',
+  './exercises-library.js',
   // pdf-report.js supprimé v8.32.0
   // pdf-logos.js supprimé v8.32.0
   './pwa.js',

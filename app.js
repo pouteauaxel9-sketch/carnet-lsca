@@ -2496,6 +2496,12 @@ document.addEventListener('click', event => {
   if (action === 'clear-player-photo') { clearPlayerPhoto(); return; }
 
   // Menu actions secondaires (Importer JSON / Exporter JSON / Imprimer / Config FFF)
+  // v8.44.0 : bibliothèque d'exercices (Chemin 1 pédagogique)
+  if (action === 'open-exercises-library') {
+    toggleMoreMenu(false);
+    window.ExercisesLibrary?.open?.();
+    return;
+  }
   if (action === 'open-config-fff') {
     toggleMoreMenu(false);
     if (window.ConfigFffModule?.open) window.ConfigFffModule.open();
@@ -2775,7 +2781,7 @@ const INPUT_DISPATCHERS = [
   { dataAttr: 'liveAction',    module: 'LiveTrainingModule',    actions: ['search', 'save-juggle', 'save-juggle-mobile', 'obj-note'] },
   { dataAttr: 'historyAction', module: 'SessionsHistoryModule', actions: ['edit-juggle', 'set-obj-past', 'set-bilan-note'] },
   { dataAttr: 'weeklyAction',  module: 'WeeklyFocusModule',     actions: ['set-theme', 'set-note', 'edit-item-objective'] },
-  { dataAttr: 'preAction',     module: 'PreSeanceModule',       actions: ['set-contenu', 'set-objectif', 'set-timing', 'set-rappels', 'set-formation', 'set-player-slot'] },
+  { dataAttr: 'preAction',     module: 'PreSeanceModule',       actions: ['set-contenu', 'set-objectif', 'set-timing', 'set-rappels', 'set-formation', 'set-player-slot', 'ex-picker-search'] },
 ];
 
 document.addEventListener('input', event => {

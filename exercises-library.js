@@ -1,0 +1,481 @@
+/**
+ * exercises-library.js — Bibliothèque d'exercices réutilisables (v8.44.0)
+ *
+ * Stocke les exos que tu as utilisés avec consigne, variantes, durée, principes FFF.
+ * Permet de les réutiliser d'une séance à l'autre sans réinventer la roue.
+ *
+ * Stockage : state.data._exercises = [{ id, title, cat, theme, principes, duree, consigne,
+ *                                       variantes, materiel, photo, tags, createdAt, usedCount }]
+ *
+ * Expose : window.ExercisesLibrary.{ open, close, handleAction, getAll, getById,
+ *                                    createExercise, updateExercise, deleteExercise,
+ *                                    markAsUsed }
+ */
+(function () {
+  'use strict';
+
+  const STORAGE_KEY_LEGACY = 'cfb6_exercises_v1'; // fallback si pas dans state
+  let modal = null;
+  // modal = { mode: 'list' | 'create' | 'edit' | 'view', currentId, filter, searchQuery, draft }
+
+  function state() { return window.appState || {}; }
+  function utils() { return window.appUtils || {}; }
+  function h(s) { return utils().h ? utils().h(s) : String(s == null ? '' : s)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+  function toast(m) { utils().showToast && utils().showToast(m); }
+
+  /* ── CRUD ─────────────────────────────────────────────── */
+
+  function getStore() {
+    const s = state();
+    if (!s.data) return [];
+    if (!Array.isArray(s.data._exercises)) s.data._exercises = [];
+    return s.data._exercises;
+  }
+
+  function saveStore() {
+    utils().schedulePersist?.('Exercice enregistré');
+  }
+
+  function uid() {
+    return 'ex_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function getAll({ cat, tag, search } = {}) {
+    let all = getStore().slice();
+    if (cat) all = all.filter(e => Array.isArray(e.cat) && e.cat.includes(cat));
+    if (tag) all = all.filter(e => Array.isArray(e.tags) && e.tags.includes(tag));
+    if (search) {
+      const q = search.toLowerCase();
+      all = all.filter(e => (e.title || '').toLowerCase().includes(q)
+                         || (e.theme || '').toLowerCase().includes(q)
+                         || (e.consigne || '').toLowerCase().includes(q));
+    }
+    return all.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  }
+
+  function getById(id) {
+    return getStore().find(e => e.id === id) || null;
+  }
+
+  function createExercise(data) {
+    const now = new Date().toISOString();
+    const ex = {
+      id: uid(),
+      title: String(data.title || '').trim() || 'Exercice sans titre',
+      cat: Array.isArray(data.cat) ? data.cat : (data.cat ? [data.cat] : [state().cat]),
+      theme: String(data.theme || '').trim(),
+      principes: Array.isArray(data.principes) ? data.principes : [],
+      duree: Number(data.duree) || 20,
+      consigne: String(data.consigne || '').trim(),
+      variantes: String(data.variantes || '').trim(),
+      materiel: String(data.materiel || '').trim(),
+      photo: data.photo || null,
+      tags: Array.isArray(data.tags) ? data.tags : [],
+      createdAt: now,
+      updatedAt: now,
+      usedCount: 0,
+    };
+    getStore().push(ex);
+    saveStore();
+    return ex;
+  }
+
+  function updateExercise(id, patch) {
+    const ex = getById(id);
+    if (!ex) return null;
+    Object.assign(ex, patch, { updatedAt: new Date().toISOString() });
+    saveStore();
+    return ex;
+  }
+
+  function deleteExercise(id) {
+    const store = getStore();
+    const idx = store.findIndex(e => e.id === id);
+    if (idx === -1) return false;
+    store.splice(idx, 1);
+    saveStore();
+    return true;
+  }
+
+  function markAsUsed(id) {
+    const ex = getById(id);
+    if (ex) {
+      ex.usedCount = (ex.usedCount || 0) + 1;
+      ex.lastUsedAt = new Date().toISOString();
+      saveStore();
+    }
+  }
+
+  /* ── Modal ─────────────────────────────────────────────── */
+
+  function open() {
+    modal = { mode: 'list', filter: { cat: '', search: '' }, draft: null };
+    render();
+  }
+
+  function close() {
+    modal = null;
+    render();
+  }
+
+  function render() {
+    let el = document.querySelector('#exercises-library-root');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'exercises-library-root';
+      document.body.appendChild(el);
+    }
+    el.innerHTML = modal ? renderOverlay() : '';
+  }
+
+  function renderOverlay() {
+    let body = '';
+    if (modal.mode === 'list') body = renderList();
+    else if (modal.mode === 'create' || modal.mode === 'edit') body = renderForm();
+    else if (modal.mode === 'view') body = renderView();
+
+    return `
+      <div class="modal-overlay" data-ex-action="close-backdrop">
+        <div class="modal-box ex-modal-box" style="max-width:900px;max-height:92vh;display:flex;flex-direction:column">
+          <div class="modal-head">
+            <div>
+              <div class="card-kicker">Pédagogie</div>
+              <h3>📚 Bibliothèque d'exercices</h3>
+            </div>
+            <button class="modal-close" type="button" data-ex-action="close">×</button>
+          </div>
+          ${body}
+        </div>
+      </div>`;
+  }
+
+  function renderList() {
+    const cat = modal.filter.cat;
+    const search = modal.filter.search;
+    const all = getAll({ cat, search });
+    const CATS = window.CATS || ['u13', 'u11'];
+    const CAT_LABELS = window.CAT_LABELS || {};
+
+    const catTabs = `
+      <div class="ex-cat-filter">
+        <button class="ex-cat-chip ${!cat ? 'on' : ''}" type="button"
+                data-ex-action="set-cat-filter" data-cat="">Toutes</button>
+        ${CATS.map(c => `
+          <button class="ex-cat-chip ${cat === c ? 'on' : ''}" type="button"
+                  data-ex-action="set-cat-filter" data-cat="${c}">
+            ${h(CAT_LABELS[c] || c.toUpperCase())}
+          </button>`).join('')}
+      </div>`;
+
+    const items = all.length === 0 ? `
+      <div class="ex-empty">
+        <p style="font-size:14px;color:#64748b">
+          ${search || cat
+            ? 'Aucun exo ne correspond à ce filtre.'
+            : 'Aucun exercice enregistré. Clique <strong>+ Nouvel exercice</strong> pour démarrer ta bibliothèque.'}
+        </p>
+      </div>
+    ` : `
+      <div class="ex-list">
+        ${all.map(renderExerciseCard).join('')}
+      </div>`;
+
+    return `
+      <div class="ex-body" style="padding:16px 20px;overflow-y:auto;flex:1">
+        <div class="ex-toolbar">
+          <input type="search" class="ex-search" placeholder="🔍 Rechercher un exercice…"
+                 value="${h(search)}" data-ex-action="search" autocomplete="off">
+          <button class="btn btn-primary" type="button" data-ex-action="new">+ Nouvel exercice</button>
+        </div>
+        ${catTabs}
+        ${items}
+      </div>
+      <div class="modal-footer">
+        <span class="ps-info">${all.length} exercice${all.length > 1 ? 's' : ''}${cat ? ' · ' + h(CAT_LABELS[cat] || cat) : ''}</span>
+        <button class="btn btn-ghost" type="button" data-ex-action="close">Fermer</button>
+      </div>
+    `;
+  }
+
+  function renderExerciseCard(ex) {
+    const catBadges = (ex.cat || []).map(c =>
+      `<span class="ex-card-cat-badge">${h((window.CAT_LABELS?.[c] || c).toUpperCase())}</span>`
+    ).join('');
+    const principesStr = (ex.principes || []).length
+      ? '· ' + ex.principes.map(p => '#' + p).join(' ')
+      : '';
+    const usedStr = ex.usedCount > 0
+      ? `· Utilisé ${ex.usedCount}×`
+      : '';
+    return `
+      <article class="ex-card" data-ex-action="view" data-id="${h(ex.id)}">
+        <div class="ex-card-head">
+          <div class="ex-card-title">${h(ex.title)}</div>
+          <div class="ex-card-duree">${ex.duree || '—'}'</div>
+        </div>
+        <div class="ex-card-meta">
+          ${catBadges}
+          ${ex.theme ? `<span class="ex-card-theme">🎯 ${h(ex.theme)}</span>` : ''}
+        </div>
+        ${ex.consigne ? `<div class="ex-card-consigne">${h(ex.consigne.slice(0, 150))}${ex.consigne.length > 150 ? '…' : ''}</div>` : ''}
+        <div class="ex-card-footer">
+          <span class="ex-card-sub">${principesStr} ${usedStr}</span>
+          <div class="ex-card-actions">
+            <button class="ex-mini-btn" type="button" data-ex-action="edit" data-id="${h(ex.id)}" onclick="event.stopPropagation()">✏ Éditer</button>
+            <button class="ex-mini-btn danger" type="button" data-ex-action="delete" data-id="${h(ex.id)}" onclick="event.stopPropagation()">🗑</button>
+          </div>
+        </div>
+      </article>`;
+  }
+
+  function renderForm() {
+    const isEdit = modal.mode === 'edit';
+    const d = modal.draft || {};
+    const CATS = window.CATS || ['u13', 'u11'];
+    const CAT_LABELS = window.CAT_LABELS || {};
+
+    return `
+      <div class="ex-body" style="padding:20px;overflow-y:auto;flex:1">
+        <h4 style="margin-bottom:14px">${isEdit ? '✏ Éditer l\'exercice' : '+ Nouvel exercice'}</h4>
+
+        <div class="ex-form-grid">
+          <div class="ex-form-row ex-form-row-full">
+            <label>Titre *</label>
+            <input type="text" class="ex-input" value="${h(d.title || '')}"
+                   data-ex-action="set-draft" data-field="title" placeholder="Ex: Toro 5v2 en carré">
+          </div>
+
+          <div class="ex-form-row">
+            <label>Thème pédagogique</label>
+            <input type="text" class="ex-input" value="${h(d.theme || '')}"
+                   data-ex-action="set-draft" data-field="theme" placeholder="Ex: Conservation collective">
+          </div>
+
+          <div class="ex-form-row">
+            <label>Durée (min)</label>
+            <input type="number" class="ex-input" value="${d.duree || 20}" min="1" max="120"
+                   data-ex-action="set-draft" data-field="duree">
+          </div>
+
+          <div class="ex-form-row ex-form-row-full">
+            <label>Catégories concernées</label>
+            <div class="ex-cat-pickers">
+              ${CATS.map(c => {
+                const on = (d.cat || []).includes(c);
+                return `<button class="ex-cat-picker ${on ? 'on' : ''}" type="button"
+                                data-ex-action="toggle-cat" data-cat="${c}">
+                          ${on ? '✓' : '☐'} ${h(CAT_LABELS[c] || c.toUpperCase())}
+                        </button>`;
+              }).join('')}
+            </div>
+          </div>
+
+          <div class="ex-form-row ex-form-row-full">
+            <label>Consigne</label>
+            <textarea class="ex-textarea" rows="4"
+                      placeholder="Décris l'exo en 3-4 lignes : objectif, règles, scoring..."
+                      data-ex-action="set-draft" data-field="consigne">${h(d.consigne || '')}</textarea>
+          </div>
+
+          <div class="ex-form-row ex-form-row-full">
+            <label>Variantes</label>
+            <textarea class="ex-textarea" rows="3"
+                      placeholder="Ex: Petit espace puis grand. Interdire 2 touches. Joker libre..."
+                      data-ex-action="set-draft" data-field="variantes">${h(d.variantes || '')}</textarea>
+          </div>
+
+          <div class="ex-form-row ex-form-row-full">
+            <label>Matériel</label>
+            <input type="text" class="ex-input" value="${h(d.materiel || '')}"
+                   data-ex-action="set-draft" data-field="materiel" placeholder="Ex: 8 cônes, 2 ballons, 4 chasubles">
+          </div>
+
+          <div class="ex-form-row ex-form-row-full">
+            <label>Principes FFF (numéros séparés par virgule)</label>
+            <input type="text" class="ex-input" value="${(d.principes || []).join(', ')}"
+                   data-ex-action="set-principes" placeholder="Ex: 4, 7, 12">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-ex-action="back-list">Annuler</button>
+        <button class="btn btn-primary" type="button" data-ex-action="save">
+          ${isEdit ? '💾 Enregistrer les modifs' : '+ Créer l\'exercice'}
+        </button>
+      </div>`;
+  }
+
+  function renderView() {
+    const ex = getById(modal.currentId);
+    if (!ex) return '<div class="ex-body"><p>Exercice introuvable.</p></div>';
+    const catLabels = (ex.cat || []).map(c => (window.CAT_LABELS?.[c] || c).toUpperCase()).join(', ');
+    return `
+      <div class="ex-body" style="padding:20px;overflow-y:auto;flex:1">
+        <div class="ex-view-head">
+          <h2 style="margin-bottom:6px">${h(ex.title)}</h2>
+          <div style="color:#64748b;font-size:13px">
+            ${h(catLabels)} · ${ex.duree || '—'} min
+            ${ex.theme ? ' · 🎯 ' + h(ex.theme) : ''}
+          </div>
+        </div>
+
+        ${ex.consigne ? `
+          <section style="margin-top:16px">
+            <div class="card-kicker">Consigne</div>
+            <p style="white-space:pre-wrap;line-height:1.5">${h(ex.consigne)}</p>
+          </section>` : ''}
+
+        ${ex.variantes ? `
+          <section style="margin-top:16px">
+            <div class="card-kicker">Variantes</div>
+            <p style="white-space:pre-wrap;line-height:1.5">${h(ex.variantes)}</p>
+          </section>` : ''}
+
+        ${ex.materiel ? `
+          <section style="margin-top:16px">
+            <div class="card-kicker">Matériel</div>
+            <p>${h(ex.materiel)}</p>
+          </section>` : ''}
+
+        ${(ex.principes && ex.principes.length) ? `
+          <section style="margin-top:16px">
+            <div class="card-kicker">Principes FFF ciblés</div>
+            <p>${ex.principes.map(p => '<span style="display:inline-block;padding:3px 10px;background:#eff6ff;color:#185fa5;border-radius:12px;margin:2px;font-weight:600">#' + p + '</span>').join('')}</p>
+          </section>` : ''}
+
+        <section style="margin-top:20px;padding-top:14px;border-top:1px solid #e2e8f0;font-size:12px;color:#94a3b8">
+          Créé le ${new Date(ex.createdAt).toLocaleDateString('fr-FR')}
+          ${ex.usedCount ? ` · Utilisé ${ex.usedCount}×` : ' · Jamais utilisé'}
+        </section>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-ex-action="back-list">← Retour</button>
+        <button class="btn" type="button" data-ex-action="edit" data-id="${h(ex.id)}">✏ Éditer</button>
+      </div>`;
+  }
+
+  /* ── Actions ─────────────────────────────────────────── */
+
+  function handleAction(el, event) {
+    if (!el?.dataset) return false;
+    const a = el.dataset.exAction;
+    if (!a) return false;
+
+    if (a === 'close') { close(); return true; }
+    if (a === 'close-backdrop') {
+      if (event && event.target === el) close();
+      return true;
+    }
+    if (a === 'search') {
+      modal.filter.search = el.value || '';
+      render();
+      return true;
+    }
+    if (a === 'set-cat-filter') {
+      modal.filter.cat = el.dataset.cat || '';
+      render();
+      return true;
+    }
+    if (a === 'new') {
+      modal.mode = 'create';
+      modal.draft = { cat: [state().cat] };
+      render();
+      return true;
+    }
+    if (a === 'edit') {
+      const ex = getById(el.dataset.id);
+      if (!ex) return true;
+      modal.mode = 'edit';
+      modal.currentId = ex.id;
+      modal.draft = JSON.parse(JSON.stringify(ex));
+      render();
+      return true;
+    }
+    if (a === 'view') {
+      modal.mode = 'view';
+      modal.currentId = el.dataset.id;
+      render();
+      return true;
+    }
+    if (a === 'back-list') {
+      modal.mode = 'list';
+      modal.draft = null;
+      render();
+      return true;
+    }
+    if (a === 'set-draft') {
+      const field = el.dataset.field;
+      if (!modal.draft) modal.draft = {};
+      modal.draft[field] = el.type === 'number' ? Number(el.value) : el.value;
+      return true;
+    }
+    if (a === 'toggle-cat') {
+      if (!modal.draft) modal.draft = {};
+      if (!Array.isArray(modal.draft.cat)) modal.draft.cat = [];
+      const c = el.dataset.cat;
+      const idx = modal.draft.cat.indexOf(c);
+      if (idx >= 0) modal.draft.cat.splice(idx, 1);
+      else modal.draft.cat.push(c);
+      render();
+      return true;
+    }
+    if (a === 'set-principes') {
+      if (!modal.draft) modal.draft = {};
+      modal.draft.principes = String(el.value || '')
+        .split(',').map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n) && n > 0);
+      return true;
+    }
+    if (a === 'save') {
+      if (!modal.draft?.title?.trim()) {
+        toast('⚠ Titre obligatoire');
+        return true;
+      }
+      if (modal.mode === 'create') {
+        createExercise(modal.draft);
+        toast('✅ Exercice créé');
+      } else if (modal.mode === 'edit' && modal.currentId) {
+        updateExercise(modal.currentId, modal.draft);
+        toast('✅ Exercice modifié');
+      }
+      modal.mode = 'list';
+      modal.draft = null;
+      render();
+      return true;
+    }
+    if (a === 'delete') {
+      const id = el.dataset.id;
+      const ex = getById(id);
+      if (!ex) return true;
+      if (!confirm(`Supprimer "${ex.title}" ? Cette action est irréversible.`)) return true;
+      deleteExercise(id);
+      toast('🗑 Exercice supprimé');
+      render();
+      return true;
+    }
+    return false;
+  }
+
+  /* ── Exports ─────────────────────────────────────────── */
+
+  window.ExercisesLibrary = {
+    open, close, handleAction,
+    getAll, getById, createExercise, updateExercise, deleteExercise, markAsUsed,
+  };
+
+  // Hooks globaux
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-ex-action]');
+    if (!t) return;
+    if (handleAction(t, e)) e.preventDefault();
+  });
+
+  document.addEventListener('input', e => {
+    const t = e.target;
+    if (t?.dataset?.exAction === 'search' || t?.dataset?.exAction === 'set-draft'
+        || t?.dataset?.exAction === 'set-principes') {
+      handleAction(t, e);
+    }
+  });
+})();

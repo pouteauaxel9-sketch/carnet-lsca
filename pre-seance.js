@@ -558,6 +558,104 @@
     draft.timing = txt || '';
     persistDraft();
   }
+
+  // v8.44.0 : picker d'exercice depuis la bibliothèque
+  let exPickerOpen = false;
+  let exPickerSearch = '';
+
+  function openExPicker() {
+    exPickerOpen = true;
+    exPickerSearch = '';
+    renderExPicker();
+  }
+
+  function closeExPicker() {
+    exPickerOpen = false;
+    const el = document.getElementById('ex-picker-root');
+    if (el) el.innerHTML = '';
+  }
+
+  function renderExPicker() {
+    let el = document.getElementById('ex-picker-root');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'ex-picker-root';
+      document.body.appendChild(el);
+    }
+    if (!exPickerOpen) { el.innerHTML = ''; return; }
+
+    const lib = window.ExercisesLibrary;
+    if (!lib) {
+      el.innerHTML = '<div class="modal-overlay" data-pre-action="close-ex-picker"><div class="modal-box" style="max-width:400px"><div class="modal-head"><h3>Bibliothèque indisponible</h3></div><p style="padding:20px">Le module bibliothèque n\'est pas chargé.</p></div></div>';
+      return;
+    }
+
+    const cat = draft?.cat;
+    const all = lib.getAll({ cat, search: exPickerSearch });
+
+    const items = all.length === 0 ? `
+      <div style="padding:30px 20px;text-align:center;color:#64748b">
+        ${exPickerSearch
+          ? 'Aucun exo ne correspond à cette recherche.'
+          : 'Aucun exercice en bibliothèque pour cette catégorie.<br><br>Ajoute-en depuis le menu ⋯ → 📚 Bibliothèque.'}
+      </div>
+    ` : `
+      <div class="ex-picker-list">
+        ${all.map(ex => `
+          <button type="button" class="ex-picker-item"
+                  data-pre-action="ex-picker-select" data-id="${h(ex.id)}">
+            <div class="ex-picker-item-head">
+              <strong>${h(ex.title)}</strong>
+              <span class="ex-picker-item-duree">${ex.duree || '—'}'</span>
+            </div>
+            ${ex.theme ? `<div class="ex-picker-item-theme">🎯 ${h(ex.theme)}</div>` : ''}
+            ${ex.consigne ? `<div class="ex-picker-item-consigne">${h(ex.consigne.slice(0, 120))}${ex.consigne.length > 120 ? '…' : ''}</div>` : ''}
+          </button>
+        `).join('')}
+      </div>`;
+
+    el.innerHTML = `
+      <div class="modal-overlay" data-pre-action="close-ex-picker-backdrop">
+        <div class="modal-box" style="max-width:600px;max-height:80vh;display:flex;flex-direction:column"
+             data-pre-action="noop">
+          <div class="modal-head">
+            <div>
+              <div class="card-kicker">Bibliothèque</div>
+              <h3>📚 Choisis un exercice</h3>
+            </div>
+            <button class="modal-close" type="button" data-pre-action="close-ex-picker">×</button>
+          </div>
+          <div style="padding:14px 20px;border-bottom:1px solid #e2e8f0">
+            <input type="search" class="ex-search" placeholder="🔍 Rechercher…"
+                   value="${h(exPickerSearch)}" data-pre-action="ex-picker-search" autocomplete="off">
+          </div>
+          <div style="flex:1;overflow-y:auto">
+            ${items}
+          </div>
+          <div class="modal-footer">
+            <span class="ps-info">${all.length} exo${all.length > 1 ? 's' : ''} ${cat ? '(' + ((window.CAT_LABELS?.[cat] || cat).toUpperCase()) + ')' : ''}</span>
+            <button class="btn btn-ghost" type="button" data-pre-action="close-ex-picker">Annuler</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function importExerciseToTiming(id) {
+    if (!draft) return;
+    const lib = window.ExercisesLibrary;
+    if (!lib) return;
+    const ex = lib.getById(id);
+    if (!ex) return;
+    // Ajoute une ligne dans timing : "Titre : durée min"
+    const line = (ex.title || 'Exercice') + ' · ' + (ex.duree || 20) + ' min';
+    draft.timing = draft.timing
+      ? draft.timing.replace(/\s*$/, '') + '\n' + line
+      : line;
+    lib.markAsUsed(id);
+    persistDraft();
+    renderEditor();
+    toast('📚 Exercice importé : ' + ex.title);
+  }
   function setRappels(txt) {
     if (!draft) return;
     draft.rappels = txt || '';
@@ -666,7 +764,13 @@
               </section>
 
               <section class="ps-panel ps-field-panel">
-                <h4>⏱ Timing de la séance</h4>
+                <h4>⏱ Timing de la séance
+                  <button class="ps-btn ps-btn-import-ex" type="button"
+                          data-pre-action="open-ex-picker"
+                          title="Importer un exercice depuis ta bibliothèque">
+                    📚 Importer un exo
+                  </button>
+                </h4>
                 <textarea class="ps-textarea" rows="5"
                           placeholder="Une phase par ligne, ex: Échauffement · 10 min"
                           data-pre-action="set-timing">${h(draft.timing)}</textarea>
@@ -986,6 +1090,33 @@
     if (a === 'none-principes') { setAllPrincipes(false); return true; }
     if (a === 'set-objectif') { setObjectif(el.value); return true; }
     if (a === 'set-timing') { setTiming(el.value); return true; }
+    // v8.44.0 : picker exo biblio depuis la section timing de la pré-séance
+    if (a === 'open-ex-picker') {
+      openExPicker();
+      return true;
+    }
+    if (a === 'close-ex-picker') {
+      closeExPicker();
+      return true;
+    }
+    if (a === 'close-ex-picker-backdrop') {
+      // Pattern live-training : si closest a remonté au modal-box (noop), on arrive pas ici.
+      // Si on arrive ici, c'est que le clic est bien sur le backdrop lui-même.
+      if (el.classList.contains('modal-overlay')) closeExPicker();
+      return true;
+    }
+    if (a === 'noop') { return true; }
+    if (a === 'ex-picker-search') {
+      exPickerSearch = el.value || '';
+      renderExPicker();
+      return true;
+    }
+    if (a === 'ex-picker-select') {
+      const id = el.dataset.id;
+      importExerciseToTiming(id);
+      closeExPicker();
+      return true;
+    }
     if (a === 'set-rappels') { setRappels(el.value); return true; }
     if (a === 'import-image') {
       const file = el.files?.[0];
