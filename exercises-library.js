@@ -231,8 +231,8 @@
           <div class="ex-card-footer">
             <span class="ex-card-sub">${principesStr} ${usedStr}</span>
             <div class="ex-card-actions">
-              <button class="ex-mini-btn" type="button" data-ex-action="edit" data-id="${h(ex.id)}" onclick="event.stopPropagation()">✏</button>
-              <button class="ex-mini-btn danger" type="button" data-ex-action="delete" data-id="${h(ex.id)}" onclick="event.stopPropagation()">🗑</button>
+              <button class="ex-mini-btn" type="button" data-ex-action="edit" data-id="${h(ex.id)}">✏</button>
+              <button class="ex-mini-btn danger" type="button" data-ex-action="delete" data-id="${h(ex.id)}">🗑</button>
             </div>
           </div>
         </div>
@@ -302,9 +302,8 @@
           </div>
 
           <div class="ex-form-row ex-form-row-full">
-            <label>Principes FFF (numéros séparés par virgule)</label>
-            <input type="text" class="ex-input" value="${(d.principes || []).join(', ')}"
-                   data-ex-action="set-principes" placeholder="Ex: 4, 7, 12">
+            <label>Principes FFF travaillés (${(d.principes || []).filter(n => n >= 1 && n <= 9).length})</label>
+            ${renderPrincipesPicker(d.principes || [])}
           </div>
 
           <div class="ex-form-row ex-form-row-full">
@@ -330,6 +329,28 @@
           ${isEdit ? '💾 Enregistrer les modifs' : '+ Créer l\'exercice'}
         </button>
       </div>`;
+  }
+
+  // v8.51.0 : les 9 principes FFF en cases à cocher (remplace la saisie libre « 4, 7, 12 »)
+  function renderPrincipesPicker(selected) {
+    const sel = selected.map(Number);
+    const list = window.FFF_PRINCIPLES || [];
+    const horsRef = sel.filter(n => !list.some(p => p.num === n));
+    return `
+      <div class="sp-princ-pickers">
+        ${list.map(p => {
+          const on = sel.includes(p.num);
+          return `<button class="sp-princ-picker ${on ? 'on' : ''}" type="button"
+                          data-ex-action="toggle-principe" data-num="${p.num}">
+                    ${on ? '✓' : '☐'} <strong>#${p.num}</strong> ${h(p.label)}
+                  </button>`;
+        }).join('')}
+      </div>
+      ${horsRef.length ? `
+        <p style="font-size:11px;color:#b45309;margin-top:6px">
+          ⚠ Numéros hors référentiel FFF (1-9) : ${horsRef.map(n => '#' + h(n)).join(' ')} — ignorés par le Plan de saison.
+          <button class="ex-mini-btn" type="button" data-ex-action="clean-principes">Retirer</button>
+        </p>` : ''}`;
   }
 
   function renderView() {
@@ -375,7 +396,10 @@
         ${(ex.principes && ex.principes.length) ? `
           <section style="margin-top:16px">
             <div class="card-kicker">Principes FFF ciblés</div>
-            <p>${ex.principes.map(p => '<span style="display:inline-block;padding:3px 10px;background:#eff6ff;color:#185fa5;border-radius:12px;margin:2px;font-weight:600">#' + p + '</span>').join('')}</p>
+            <p>${ex.principes.map(p => {
+              const lbl = (window.FFF_PRINCIPLES || []).find(x => x.num === Number(p))?.label || 'hors référentiel';
+              return '<span style="display:inline-block;padding:3px 10px;background:#eff6ff;color:#185fa5;border-radius:12px;margin:2px;font-weight:600">#' + h(p) + ' · ' + h(lbl) + '</span>';
+            }).join('')}</p>
           </section>` : ''}
 
         <section style="margin-top:20px;padding-top:14px;border-top:1px solid #e2e8f0;font-size:12px;color:#94a3b8">
@@ -432,7 +456,7 @@
         title: 'Conservation 4v4 + 2 jokers',
         cat: ['u13'],
         theme: 'Supériorité numérique',
-        principes: [4, 7, 12],
+        principes: [1, 4],
         duree: 20,
         consigne: 'Terrain 25x20m. 4v4 avec 2 jokers extérieurs qui jouent avec l\'équipe en possession. But : 10 passes consécutives = 1 point. Changer les jokers toutes les 3 min.',
         variantes: '1 seul joker · Jokers à l\'intérieur · Ajouter mini-buts pour transition',
@@ -443,7 +467,7 @@
         title: 'Match réduit à thème',
         cat: ['u11', 'u13'],
         theme: 'Jeu final',
-        principes: [4, 7, 15],
+        principes: [4, 5, 8],
         duree: 20,
         consigne: '4v4 ou 5v5 sur demi-terrain avec 2 petits buts. Consigne tournante toutes les 5 min : passe obligatoire avant tir, 3 passes avant de marquer, un joueur libre qui joue avec l\'équipe en possession.',
         variantes: 'Grand terrain · Avec gardiens · Imposer un pied faible',
@@ -461,8 +485,11 @@
 
     if (a === 'close') { close(); return true; }
     if (a === 'close-backdrop') {
-      if (event && event.target === el) close();
-      return true;
+      // v8.51.0 FIX : ne "consommer" le clic QUE si on ferme vraiment. Sinon un clic
+      // sur un élément sans action (ex: <label> du bouton schéma) remontait jusqu'ici,
+      // renvoyait true → preventDefault() → le sélecteur de fichier ne s'ouvrait jamais.
+      if (event && event.target === el) { close(); return true; }
+      return false;
     }
     if (a === 'search') {
       modal.filter.search = el.value || '';
@@ -555,6 +582,19 @@
       render();
       return true;
     }
+    if (a === 'toggle-principe') {
+      if (!modal.draft) modal.draft = {};
+      const n = Number(el.dataset.num);
+      const arr = (modal.draft.principes || []).map(Number);
+      modal.draft.principes = arr.includes(n) ? arr.filter(x => x !== n) : arr.concat(n).sort((x, y) => x - y);
+      render();
+      return true;
+    }
+    if (a === 'clean-principes') {
+      if (modal.draft) modal.draft.principes = (modal.draft.principes || []).map(Number).filter(n => n >= 1 && n <= 9);
+      render();
+      return true;
+    }
     if (a === 'set-principes') {
       if (!modal.draft) modal.draft = {};
       modal.draft.principes = String(el.value || '')
@@ -608,6 +648,10 @@
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-ex-action]');
     if (!t) return;
+    // v8.51.0 FIX : les champs (input file, recherche, textarea…) sont gérés par les
+    // listeners input/change. Sans ce return, le preventDefault() annulait l'ouverture
+    // du sélecteur de fichier (bouton schéma) et la recherche re-render au clic.
+    if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return;
     if (handleAction(t, e)) e.preventDefault();
   });
 

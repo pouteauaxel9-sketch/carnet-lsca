@@ -410,8 +410,9 @@
 
     if (a === 'close') { close(); return true; }
     if (a === 'close-backdrop') {
-      if (event && event.target === el && el.classList.contains('modal-overlay')) close();
-      return true;
+      // Ne consommer le clic que si on ferme (sinon preventDefault sur labels & co)
+      if (event && event.target === el && el.classList.contains('modal-overlay')) { close(); return true; }
+      return false;
     }
     if (a === 'set-cat') { modal.cat = el.dataset.cat; modal.mode = 'view'; render(); return true; }
     if (a === 'new-cycle') {

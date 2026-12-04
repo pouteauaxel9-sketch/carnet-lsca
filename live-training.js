@@ -196,29 +196,37 @@
 
   /* ── Objectifs séance (sync avec principes Semaine) ── */
 
+  // v8.51.0 : source = principes de la Fiche pré-séance du jour, sinon Plan de saison
+  // (la vue Semaine / WeeklyFocusModule n'existe plus depuis v8.19.0 → plus rien n'était injecté).
   function currentWeekPrinciples() {
-    const wf = window.WeeklyFocusModule;
-    if (!wf?.getCurrentWeek) return [];
-    const w = wf.getCurrentWeek(state().cat);
-    if (!w) return [];
-    return (w.items || []).map(it => ({
+    const prepItems = todaySession()?.preparation?.principes;
+    let items = Array.isArray(prepItems) && prepItems.length ? prepItems : null;
+    if (!items) items = window.SeasonPlanModule?.getPrinciplesForDate?.(state().cat, todayIso()) || null;
+    if (!items) {
+      const w = window.WeeklyFocusModule?.getCurrentWeek?.(state().cat);
+      items = w?.items || [];
+    }
+    return items.map(it => ({
       key: 'p' + (it.principleNum || 'c' + it.id),
       label: it.criterion,
       objective: it.objective || '',
       principleNum: it.principleNum,
       custom: it.custom,
+      planned: !!it.planned,
     }));
   }
 
   function ensureObjectivesFromWeek() {
     const principles = currentWeekPrinciples();
     // Filtre selon la sélection définie dans la Fiche pré-séance (si présente)
-    // Sinon comportement legacy = tous les principes de la semaine
+    // Sinon (pas de fiche) : seulement les principes du cycle en cours (Plan de saison)
     const s0 = todaySession();
     const selected = s0?.preparation?.selectedPrincipleNums;
-    let toInject = principles;
+    let toInject;
     if (Array.isArray(selected)) {
       toInject = principles.filter(p => selected.includes(p.principleNum) || p.custom);
+    } else {
+      toInject = principles.filter(p => p.planned || p.custom);
     }
     setSession(s => {
       const existing = new Map(s.objectives.map(o => [o.key, o]));
@@ -862,7 +870,7 @@
           <div class="live-empty" style="padding: 40px 20px">
             <p>Aucun objectif défini pour cette séance.</p>
             <p style="font-size:12px;color:#94a3b8;margin-top:8px">
-              Va dans la vue <strong>Semaine</strong> ajouter des principes de jeu — ils apparaîtront ici automatiquement.
+              Coche des principes dans la <strong>Fiche pré-séance</strong> (ou définis un cycle dans le <strong>Plan de saison</strong>) — ils apparaîtront ici automatiquement.
             </p>
           </div>
         ` : `<div class="live-obj-list">${objectives.map(renderObjectiveCard).join('')}</div>`}
