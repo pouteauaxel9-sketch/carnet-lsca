@@ -652,6 +652,51 @@ describe('Pack d\u2019exos U11/U13 — contenu et import idempotent', () => {
   });
 });
 
+// ── Suite 10 : suivi individuel par principe (v8.60.0) ──
+describe('SeasonPlanModule.playerPrinciples — principes vus / manqués par joueur', () => {
+  const SP = window.SeasonPlanModule;
+  const exs = { e5: { id: 'e5', principes: [5] } };
+  const store = { u13: {
+    '2026-09-01': { presentPids: ['Leo', 'Tom'], preparation: { selectedPrincipleNums: [2] } },
+    '2026-09-08': { presentPids: ['Tom'], preparation: { selectedPrincipleNums: [2], exercises: ['e5'] } },
+    '2026-09-15': { preparation: { presentPids: ['Leo'], selectedPrincipleNums: [2, 8] } },           // pointage de la fiche
+    '2026-09-22': { preparation: { selectedPrincipleNums: [8], groupes: [{ teams: [['Leo'], ['Tom']] }] } }, // placé = présent
+    '2026-09-29': { presentPids: ['Leo'], preparation: {} },                                          // sans principe → ignorée
+    '2026-10-06': { preparation: { selectedPrincipleNums: [2] } },                                    // sans pointage → ignorée
+    '2026-10-13': { presentPids: ['Tom'], objectives: [{ principleNum: 2 }] },                       // objectif Mode Terrain
+    '2025-10-01': { presentPids: ['Tom'], preparation: { selectedPrincipleNums: [2] } },              // autre saison
+  } };
+  const r = SP.playerPrinciples(store, id => exs[id] || null, 'u13', '2026-2027', 'Leo');
+
+  it('compte les séances avec principes ET pointage, dans la saison', () => {
+    expect(r.sessions).toBe(5);
+    expect(r.attended).toBe(3);
+  });
+
+  it('par principe : équipe / vu / dates manquées', () => {
+    expect(r.rows[2].team).toBe(4);
+    expect(r.rows[2].seen).toBe(2);
+    expect(r.rows[2].missed).toEqual(['2026-09-08', '2026-10-13']);
+    expect(r.rows[5].team).toBe(1);
+    expect(r.rows[5].seen).toBe(0);
+    expect(r.rows[8].team).toBe(2);
+    expect(r.rows[8].seen).toBe(2);
+  });
+
+  it('joueur jamais pointé → tout manqué ; store vide → zéro', () => {
+    const z = SP.playerPrinciples(store, null, 'u13', '2026-2027', 'Inconnu');
+    expect(z.attended).toBe(0);
+    expect(z.rows[2].seen).toBe(0);
+    expect(SP.playerPrinciples({}, null, 'u13', '2026-2027', 'Leo').sessions).toBe(0);
+  });
+
+  it('aggregate inchangé après factorisation (mêmes comptes équipe)', () => {
+    const a = SP.aggregate(store, id => exs[id] || null, 'u13', '2026-2027');
+    expect(a.rows[2].count).toBe(5);
+    expect(a.rows[5].count).toBe(1);
+  });
+});
+
 // Auto-run au chargement pour voir le résultat tout de suite
 runAll();
 </script>

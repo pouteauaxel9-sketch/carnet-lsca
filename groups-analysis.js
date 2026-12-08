@@ -321,7 +321,15 @@
     if (!p) return '<p class="sp-muted">Joueur introuvable dans les groupes de la saison.</p>';
     const groupNums = Object.keys(p.byGroup).map(Number).sort((a, b) => a - b);
     const ps = principles();
-    const neverPrio = ps.filter(x => x.priority?.[cat] === 'prioritaire' && !p.principes[x.num]);
+    // v8.60.0 : principes sur toutes les séances de la saison (cf. fiche joueur)
+    const pp = window.SeasonPlanModule?.playerPrinciples?.(loadSessions(),
+      id => window.ExercisesLibrary?.getById?.(id) || null, cat, state().season || '', p.pid);
+    const seenOf = n => pp?.rows?.[n] ? pp.rows[n].seen : (p.principes[n] || 0);
+    const neverPrio = ps.filter(x => x.priority?.[cat] === 'prioritaire' && !seenOf(x.num));
+    // Distinguer : l'équipe ne l'a jamais travaillé  vs  l'équipe oui, mais lui l'a manqué
+    const teamOf = n => pp?.rows?.[n] ? pp.rows[n].team : null;
+    const missedPrio = neverPrio.filter(x => teamOf(x.num));
+    const teamNeverPrio = neverPrio.filter(x => !teamOf(x.num));
     const mates = topEntries(p.mates, 8);
     const gMates = topEntries(p.groupMates, 8);
     const nameOf = pid => h(playerLabel(pid, cat));
@@ -351,14 +359,22 @@
       </div>
 
       <section class="sp-section">
-        <h4>Principes travaillés (séances où il était là)</h4>
+        <h4>Principes : vus / travaillés par l'équipe</h4>
         <div class="sp-cycle-princ">
-          ${ps.map(x => {
-            const k = p.principes[x.num] || 0;
-            return `<span class="sp-chip ${k ? 'ok' : (x.priority?.[cat] === 'prioritaire' ? 'todo' : 'extra')}" title="#${x.num} ${h(x.label)} — vu ${k} fois">#${x.num} <small>×${k}</small></span>`;
-          }).join(' ')}
+          ${(() => {
+            // v8.60.0 : mêmes chiffres que l'onglet « Principes » de la fiche joueur
+            return ps.map(x => {
+              const r = pp?.rows?.[x.num];
+              const k = r ? r.seen : (p.principes[x.num] || 0);
+              const team = r ? r.team : null;
+              const cls = k ? (team && k < team / 2 ? 'todo' : 'ok') : (x.priority?.[cat] === 'prioritaire' ? 'todo' : 'extra');
+              const title = team != null ? `#${x.num} ${x.label} — vu ${k} fois sur ${team} séance${team > 1 ? 's' : ''} de l'équipe` : `#${x.num} ${x.label} — vu ${k} fois`;
+              return `<span class="sp-chip ${cls}" title="${h(title)}">#${x.num} <small>${team != null ? k + '/' + team : '×' + k}</small></span>`;
+            }).join(' ');
+          })()}
         </div>
-        ${neverPrio.length ? `<p class="pg-alert" style="margin-top:8px">⚠ Jamais travaillé (prioritaire en ${h(catLabel(cat))}) : ${neverPrio.map(x => '#' + x.num + ' ' + h(x.label)).join(' · ')}</p>` : ''}
+        ${missedPrio.length ? `<p class="pg-alert" style="margin-top:8px">⚠ Manqué par lui alors que l'équipe l'a travaillé (prioritaire en ${h(catLabel(cat))}) : ${missedPrio.map(x => '#' + x.num + ' ' + h(x.label) + ' (0/' + teamOf(x.num) + ')').join(' · ')}</p>` : ''}
+        ${teamNeverPrio.length ? `<p class="sp-muted" style="margin-top:8px">Pas encore travaillé avec l'équipe (prioritaire) : ${teamNeverPrio.map(x => '#' + x.num + ' ' + h(x.label)).join(' · ')}</p>` : ''}
       </section>`;
   }
 

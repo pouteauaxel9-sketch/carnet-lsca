@@ -71,6 +71,30 @@
 
   /* ── Agrégation (pure, testée dans tests/runner.html) ── */
 
+  // Principes d'une séance : cochés dans la fiche + principes des exos importés
+  // + objectifs Mode Terrain. Partagé par aggregate et playerPrinciples.
+  function sessionPrinciples(s, exLookup) {
+    const prep = s.preparation;
+    const nums = new Set();
+    (prep?.selectedPrincipleNums || []).forEach(n => { n = validNum(n); if (n) nums.add(n); });
+    (prep?.exercises || []).forEach(id => {
+      const ex = exLookup ? exLookup(id) : null;
+      (ex?.principes || []).forEach(n => { n = validNum(n); if (n) nums.add(n); });
+    });
+    (s.objectives || []).forEach(o => { const n = validNum(o.principleNum); if (n) nums.add(n); });
+    return nums;
+  }
+
+  // Présents d'une séance : pointage Mode Terrain s'il existe, sinon celui de la
+  // fiche, + joueurs placés dans les groupes (même règle que l'Analyse des groupes).
+  function sessionPresents(s) {
+    const prep = s.preparation || {};
+    const set = new Set((Array.isArray(s.presentPids) && s.presentPids.length ? s.presentPids : prep.presentPids) || []);
+    (Array.isArray(prep.groupes) ? prep.groupes : []).forEach(g =>
+      (g?.teams || []).forEach(t => (Array.isArray(t) ? t : []).forEach(pid => { if (pid) set.add(pid); })));
+    return set;
+  }
+
   // sessionsStore : contenu de cfb6_live_sessions_v1
   // exLookup      : id → exo (ou null)
   function aggregate(sessionsStore, exLookup, cat, season) {
@@ -89,13 +113,7 @@
       if (!prep && !(s.objectives || []).length) return;
       sessionsCount++;
 
-      const nums = new Set();
-      (prep?.selectedPrincipleNums || []).forEach(n => { n = validNum(n); if (n) nums.add(n); });
-      (prep?.exercises || []).forEach(id => {
-        const ex = exLookup ? exLookup(id) : null;
-        (ex?.principes || []).forEach(n => { n = validNum(n); if (n) nums.add(n); });
-      });
-      (s.objectives || []).forEach(o => { const n = validNum(o.principleNum); if (n) nums.add(n); });
+      const nums = sessionPrinciples(s, exLookup);
 
       if (nums.size) sessionsWithPrinciple++;
       const month = date.slice(5, 7);
@@ -108,6 +126,71 @@
       });
     });
     return { sessionsCount, sessionsWithPrinciple, rows };
+  }
+
+  // v8.60.0 — Pure (testée) : pour un joueur, principe par principe, combien de
+  // séances de l'équipe l'ont travaillé, combien il en a vu (présent), et les
+  // dates manquées. Seules les séances avec au moins 1 principe comptent.
+  // Une séance sans aucun pointage (ni présents ni groupes) est ignorée :
+  // on ne peut pas savoir si le joueur était là.
+  function playerPrinciples(sessionsStore, exLookup, cat, season, pid) {
+    const { start, end } = seasonBounds(season);
+    const byDate = (sessionsStore && sessionsStore[cat]) || {};
+    const rows = {};
+    principles().forEach(p => { rows[p.num] = { num: p.num, team: 0, seen: 0, missed: [] }; });
+    const rowFor = n => rows[n] || (rows[n] = { num: n, team: 0, seen: 0, missed: [] });
+    let sessions = 0, attended = 0;
+    Object.keys(byDate).sort().forEach(date => {
+      if (start && (date < start || date > end)) return;
+      const s = byDate[date] || {};
+      const nums = sessionPrinciples(s, exLookup);
+      if (!nums.size) return;
+      const presents = sessionPresents(s);
+      if (!presents.size) return;
+      sessions++;
+      const here = presents.has(pid);
+      if (here) attended++;
+      nums.forEach(n => {
+        const r = rowFor(n);
+        r.team++;
+        if (here) r.seen++; else r.missed.push(date);
+      });
+    });
+    return { sessions, attended, rows };
+  }
+
+  // Widget « Principes » de la fiche joueur (onglet Suivi joueur)
+  function renderPlayerPrinciplesWidget(pid, cat) {
+    const season = state().season || '';
+    const d = playerPrinciples(loadSessions(), exLookup, cat, season, pid);
+    if (!d.sessions) {
+      return '<p class="collapsible-empty">Aucune séance avec des principes et un pointage des présents cette saison.</p>';
+    }
+    const list = principles().map(p => ({ p, r: d.rows[p.num] }));
+    const worked = list.filter(x => x.r.team > 0);
+    const neverTeam = list.filter(x => !x.r.team && x.p.priority?.[cat] === 'prioritaire');
+    const late = worked.filter(x => x.r.missed.length >= 2 && x.r.seen / x.r.team < 0.5);
+    return `
+      <div class="pp-widget">
+        <p class="pp-intro">Présent à <strong>${d.attended}</strong> des <strong>${d.sessions}</strong> séances où des principes ont été travaillés.</p>
+        ${late.length ? `<p class="pp-alert">⚠ À rattraper : ${late.map(x => '<strong>#' + x.p.num + '</strong> ' + h(x.p.label) + ' (vu ' + x.r.seen + '/' + x.r.team + ')').join(' · ')}</p>` : ''}
+        <ul class="pp-list">
+          ${worked.sort((a, b) => (a.r.seen / a.r.team) - (b.r.seen / b.r.team) || a.p.num - b.p.num).map(({ p, r }) => {
+            const ratio = Math.round(r.seen / r.team * 100);
+            const cls = ratio >= 75 ? 'ok' : ratio >= 50 ? 'mid' : 'low';
+            return `<li class="pp-row">
+              <div class="pp-row-head">
+                <span class="pp-num">#${p.num}</span>
+                <span class="pp-label">${h(p.label)}</span>
+                <span class="pp-count ${cls}">${r.seen}/${r.team}</span>
+              </div>
+              <div class="pp-bar"><span class="${cls}" style="width:${ratio}%"></span></div>
+              ${r.missed.length ? `<div class="pp-missed">Manqué : ${r.missed.slice(-4).map(fmtDate).join(', ')}${r.missed.length > 4 ? ' (+' + (r.missed.length - 4) + ')' : ''}</div>` : ''}
+            </li>`;
+          }).join('')}
+        </ul>
+        ${neverTeam.length ? `<p class="pp-muted">Pas encore travaillé avec l'équipe (prioritaire) : ${neverTeam.map(x => '#' + x.p.num).join(', ')}</p>` : ''}
+      </div>`;
   }
 
   function countBetween(row, start, end) {
@@ -657,7 +740,8 @@
 
   window.SeasonPlanModule = {
     open, close, handleAction, getPrinciplesForDate, renderHub,
-    aggregate, seasonBounds, seasonOfDate, suggestExercises, suggestForSession };
+    aggregate, seasonBounds, seasonOfDate, suggestExercises, suggestForSession,
+    playerPrinciples, renderPlayerPrinciplesWidget };
 
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-plan-action]');

@@ -1345,11 +1345,13 @@ function profileBody(pid) {
     { key: 'juggle',     label: 'Jonglerie',      icon: '⚽' },
     { key: 'matchs',     label: 'Matchs',         icon: '🏆' },
     { key: 'attendance', label: 'Assiduité',      icon: '📅' },
+    { key: 'principes',  label: 'Principes',      icon: '🎯' }, // v8.60.0
   ];
   let followupContent = '';
   if (followup === 'juggle')          followupContent = window.SessionsHistoryModule?.renderPlayerJuggleWidget?.(pid, state.cat) || '<p class="collapsible-empty">Aucune mesure enregistrée.</p>';
   else if (followup === 'matchs')     followupContent = renderPlayerMatchStatsWidget(pid);
   else if (followup === 'attendance') followupContent = window.AttendanceModule?.renderWidget?.(pid) || '<p class="collapsible-empty">Aucun pointage.</p>';
+  else if (followup === 'principes')  followupContent = window.SeasonPlanModule?.renderPlayerPrinciplesWidget?.(pid, state.cat) || '<p class="collapsible-empty">Plan de saison indisponible.</p>';
 
   const followupBlock = `
     <section class="player-followup">

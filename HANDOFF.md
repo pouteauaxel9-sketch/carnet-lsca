@@ -121,6 +121,7 @@ J'ai fait un gros audit stratégique récemment. J'ai choisi :
 - v8.57.0 : joueurs renommés → séances rattachées (+ outil « Rattacher à… »)
 - v8.58.0 : **Phase 3 — suggestions d'exos** dans la Fiche pré-séance (`SeasonPlanModule.suggestExercises` : principes cochés +3, cycle +2, prioritaires peu travaillés +2, utilisé < 14 j −2). Utile seulement si les exos de la bibliothèque ont leurs principes FFF renseignés.
 - v8.59.0 : **pack de 26 exos U11/U13** rédigés pour l'app (`exercises-pack.js`, ids stables `pack1_xx`), importables via « 📦 Pack U11/U13 » dans la Bibliothèque (`ExercisesLibrary.importPack`, idempotent). Pour un pack v2 : nouveaux ids `pack2_xx`, ne jamais réutiliser un id.
+- v8.60.0 : **suivi individuel par principe** — onglet 🎯 Principes dans « Suivi joueur » (fiche joueur) + compteurs vu/équipe dans l'Analyse des groupes (`SeasonPlanModule.playerPrinciples`). Présence = pointage Mode Terrain, sinon fiche, + joueurs placés en groupe ; séance sans pointage ignorée.
 
 **Autres TODOs qui traînent :**
 - Audit mobile iPhone (postponé, j'ai pas d'iPhone sous la main)
