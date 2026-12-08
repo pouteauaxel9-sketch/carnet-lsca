@@ -668,6 +668,27 @@
     if (el) el.innerHTML = '';
   }
 
+  // v8.58.0 : exos suggérés (principes cochés, cycle, prioritaires peu travaillés)
+  function draftSuggestions() {
+    if (!draft) return [];
+    try {
+      return window.SeasonPlanModule?.suggestForSession?.(
+        draft.cat, draft.date, draft.selectedPrincipleNums || [], draft.exercises || []) || [];
+    } catch (e) { console.warn('[pre-seance] suggestions :', e); return []; }
+  }
+  function principleLabelOf(n) {
+    return (window.FFF_PRINCIPLES || []).find(p => p.num === Number(n))?.label || '';
+  }
+  function renderSuggestReasons(sg) {
+    const chip = (cls, txt, n) => `<span class="ex-sugg-chip ex-sugg-chip--${cls}" title="${h('#' + n + ' ' + principleLabelOf(n))}">${txt}</span>`;
+    const parts = sg.reasons.map(r =>
+      r.type === 'selected' ? chip('sel', '✓ #' + r.num + ' coché', r.num)
+      : r.type === 'planned' ? chip('plan', '📌 #' + r.num + ' cycle', r.num)
+      : chip('gap', '⚠ #' + r.num + ' peu travaillé', r.num));
+    if (sg.recent) parts.push('<span class="ex-sugg-chip ex-sugg-chip--recent" title="Déjà utilisé ces 2 dernières semaines">↺ récent</span>');
+    return `<div class="ex-sugg-reasons">${parts.join('')}</div>`;
+  }
+
   function renderExPicker() {
     let el = document.getElementById('ex-picker-root');
     if (!el) {
@@ -685,6 +706,26 @@
 
     const cat = draft?.cat;
     const all = lib.getAll({ cat, search: exPickerSearch });
+
+    const sugg = exPickerSearch ? [] : draftSuggestions();
+    const suggHtml = exPickerSearch || !all.length ? '' : sugg.length ? `
+      <div class="ex-sugg">
+        <div class="ex-sugg-head">💡 Suggérés pour aujourd'hui
+          <small>d'après les principes cochés, le cycle en cours et les prioritaires peu travaillés</small></div>
+        <div class="ex-picker-list">
+          ${sugg.map(sg => `
+            <button type="button" class="ex-picker-item ex-picker-item--sugg"
+                    data-pre-action="ex-picker-select" data-id="${h(sg.ex.id)}">
+              <div class="ex-picker-item-head">
+                <strong>${h(sg.ex.title)}</strong>
+                <span class="ex-picker-item-duree">${sg.ex.duree || '—'}'</span>
+              </div>
+              ${renderSuggestReasons(sg)}
+            </button>`).join('')}
+        </div>
+      </div>
+      <div class="ex-sugg-all">Toute la bibliothèque</div>`
+    : `<p class="ex-sugg-empty">💡 Pas de suggestion : coche les principes du jour (ou définis un cycle dans le Plan de saison) et renseigne les principes FFF de tes exos.</p>`;
 
     const items = all.length === 0 ? `
       <div style="padding:30px 20px;text-align:center;color:#64748b">
@@ -723,6 +764,7 @@
                    value="${h(exPickerSearch)}" data-pre-action="ex-picker-search" autocomplete="off">
           </div>
           <div style="flex:1;overflow-y:auto">
+            ${suggHtml}
             ${items}
           </div>
           <div class="modal-footer">
@@ -875,7 +917,7 @@
                   <button class="ps-btn ps-btn-import-ex" type="button"
                           data-pre-action="open-ex-picker"
                           title="Importer un exercice depuis ta bibliothèque">
-                    📚 Importer un exo
+                    📚 Importer un exo${(() => { const n = draftSuggestions().length; return n ? ` <span class="ps-sugg-badge" title="${n} exo${n > 1 ? 's' : ''} de ta bibliothèque couvre${n > 1 ? 'nt' : ''} les principes visés">💡 ${n}</span>` : ''; })()}
                   </button>
                 </h4>
                 <textarea class="ps-textarea" rows="5"

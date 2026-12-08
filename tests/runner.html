@@ -52,6 +52,8 @@
 <script src="../pedago-book.js"></script>
 <script src="../groups-analysis.js"></script>
 <script src="../roster.js"></script>
+<script src="../exercises-pack.js"></script>
+<script src="../exercises-library.js"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════
    HARNAIS MINIMAL — describe / it / expect
@@ -551,6 +553,102 @@ describe('Rattachement joueur — RosterModule.renamePidInSessions + GroupsAnaly
   it('suggestMatch : rien de proche ou ambigu → null', () => {
     expect(GA.suggestMatch('CHEVALIER Milan', ['DUPONT Lucas', 'MARTIN Hugo'])).toBe(null);
     expect(GA.suggestMatch('Lucas', ['DUPONT Lucas', 'MARTIN Lucas'])).toBe(null);
+  });
+});
+
+// ── Suite 8 : suggestions d'exos pour la séance (v8.58.0) ──
+describe('SeasonPlanModule.suggestExercises — exos suggérés', () => {
+  const SP = window.SeasonPlanModule;
+  const ex = (id, principes, extra) => Object.assign({ id, title: id, cat: ['u13'], principes, usedCount: 0 }, extra || {});
+  const lib = [
+    ex('coche', [3]),                 // #3 coché → 3
+    ex('cycle', [2]),                 // #2 cycle → 2
+    ex('trou', [5]),                  // #5 prioritaire peu vu → 2
+    ex('cycleTrou', [2, 5]),          // 2 + 2 = 4
+    ex('rien', [9]),                  // aucun lien → exclu
+    ex('sans', []),                   // pas de principes → exclu
+    ex('u11', [3], { cat: ['u11'] }), // autre catégorie → exclu
+    ex('recent', [3]),                // 3 − 2 (utilisé récemment) = 1
+    ex('dejaLa', [3]),                // déjà importé → exclu
+    ex('hors', [12, 3]),              // #12 ignoré, #3 coché → 3
+  ];
+  const r = SP.suggestExercises({ exercises: lib, cat: 'u13', selected: [3], planned: [2], gaps: [5],
+    recentIds: ['recent'], excludeIds: ['dejaLa'], limit: 20 });
+  const ids = r.map(x => x.ex.id);
+
+  it('ne garde que les exos de la catégorie liés à un principe visé', () => {
+    expect(ids.includes('rien')).toBe(false);
+    expect(ids.includes('sans')).toBe(false);
+    expect(ids.includes('u11')).toBe(false);
+    expect(ids.includes('dejaLa')).toBe(false);
+  });
+
+  it('classe : cycle+trou (4) > coché (3) > cycle/trou (2) > récent (1)', () => {
+    expect(ids[0]).toBe('cycleTrou');
+    expect(r[0].score).toBe(4);
+    expect(r.find(x => x.ex.id === 'coche').score).toBe(3);
+    expect(r.find(x => x.ex.id === 'hors').score).toBe(3);
+    expect(r.find(x => x.ex.id === 'recent').score).toBe(1);
+    expect(r.find(x => x.ex.id === 'recent').recent).toBe(true);
+    expect(ids[ids.length - 1]).toBe('recent');
+  });
+
+  it('raisons lisibles (coché / cycle / peu travaillé)', () => {
+    expect(r[0].reasons).toEqual([{ type: 'planned', num: 2 }, { type: 'gap', num: 5 }]);
+    expect(r.find(x => x.ex.id === 'coche').reasons).toEqual([{ type: 'selected', num: 3 }]);
+  });
+
+  it("égalité de score → le moins utilisé d'abord, limite par défaut 5", () => {
+    const t = SP.suggestExercises({ exercises: [ex('a', [3], { usedCount: 4 }), ex('b', [3], { usedCount: 1 })], cat: 'u13', selected: [3] });
+    expect(t.map(x => x.ex.id)).toEqual(['b', 'a']);
+    const many = Array.from({ length: 9 }, (_, i) => ex('e' + i, [3]));
+    expect(SP.suggestExercises({ exercises: many, cat: 'u13', selected: [3] }).length).toBe(5);
+  });
+
+  it('rien de visé ou bibliothèque vide → aucune suggestion', () => {
+    expect(SP.suggestExercises({ exercises: lib, cat: 'u13' }).length).toBe(0);
+    expect(SP.suggestExercises({ exercises: [], cat: 'u13', selected: [3] }).length).toBe(0);
+  });
+});
+
+// ── Suite 9 : pack d'exos U11/U13 (v8.59.0) ──
+describe('Pack d\u2019exos U11/U13 — contenu et import idempotent', () => {
+  const pack = window.EXERCISES_PACK;
+  const L = window.ExercisesLibrary;
+  const exs = pack.exercises;
+
+  it('26 exos, ids uniques et stables (pack1_xx)', () => {
+    expect(exs.length).toBe(26);
+    expect(new Set(exs.map(e => e.id)).size).toBe(26);
+    expect(exs.every(e => /^pack1_\d{2}$/.test(e.id))).toBe(true);
+  });
+
+  it('chaque exo : catégorie U11/U13, principes 1-9, consigne, durée, tag pack', () => {
+    exs.forEach(e => {
+      expect(e.cat.length > 0 && e.cat.every(c => c === 'u11' || c === 'u13')).toBe(true);
+      expect(e.principes.length > 0 && e.principes.every(n => Number.isInteger(n) && n >= 1 && n <= 9)).toBe(true);
+      expect(e.consigne.length > 80).toBe(true);
+      expect(e.duree > 0).toBe(true);
+      expect(e.tags.includes('pack')).toBe(true);
+    });
+  });
+
+  it('les 9 principes couverts ; prioritaires U11 et U13 : au moins 3 exos chacun', () => {
+    for (let n = 1; n <= 9; n++) expect(exs.filter(e => e.principes.includes(n)).length >= 2).toBe(true);
+    ['u11', 'u13'].forEach(cat => {
+      window.FFF_PRINCIPLES.filter(p => p.priority[cat] === 'prioritaire').forEach(p => {
+        const k = exs.filter(e => e.cat.includes(cat) && e.principes.includes(p.num)).length;
+        if (k < 3) throw new Error(cat + ' #' + p.num + ' : seulement ' + k + ' exo(s)');
+      });
+    });
+  });
+
+  it('packMissing : tout manque au départ, rien après, seulement les supprimés ensuite', () => {
+    expect(L.packMissing([], pack).length).toBe(26);
+    const full = exs.map(e => ({ id: e.id }));
+    expect(L.packMissing(full, pack).length).toBe(0);
+    expect(L.packMissing(full.slice(2), pack).map(e => e.id)).toEqual(['pack1_01', 'pack1_02']);
+    expect(L.packMissing(null, null).length).toBe(0);
   });
 });
 

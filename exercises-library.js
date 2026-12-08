@@ -9,7 +9,9 @@
  *
  * Expose : window.ExercisesLibrary.{ open, close, handleAction, getAll, getById,
  *                                    createExercise, updateExercise, deleteExercise,
- *                                    markAsUsed }
+ *                                    markAsUsed, packMissing, importPack }
+ *
+ * v8.59.0 : import du pack d'exos U11/U13 (exercises-pack.js → window.EXERCISES_PACK)
  */
 (function () {
   'use strict';
@@ -108,6 +110,52 @@
     }
   }
 
+  /* ── Pack d'exos (v8.59.0) ─────────────────────────────── */
+
+  function getPack() { return window.EXERCISES_PACK || { exercises: [] }; }
+
+  // Pure (testée) : exos du pack absents du store (comparaison par id stable).
+  function packMissing(store, pack) {
+    const have = new Set((store || []).map(e => e && e.id));
+    return ((pack && pack.exercises) || []).filter(e => e && e.id && !have.has(e.id));
+  }
+
+  // Ajoute les exos manquants (copies propres) ; renvoie le nombre ajouté.
+  function importPack() {
+    const missing = packMissing(getStore(), getPack());
+    if (!missing.length) return 0;
+    const now = new Date().toISOString();
+    missing.forEach(p => {
+      getStore().push({
+        id: p.id,
+        title: p.title,
+        cat: (p.cat || []).slice(),
+        theme: p.theme || '',
+        principes: (p.principes || []).slice(),
+        duree: Number(p.duree) || 20,
+        consigne: p.consigne || '',
+        variantes: p.variantes || '',
+        materiel: p.materiel || '',
+        photo: null,
+        tags: (p.tags || []).slice(),
+        createdAt: now,
+        updatedAt: now,
+        usedCount: 0,
+        pack: getPack().version || 1,
+      });
+    });
+    utils().schedulePersist?.(`${missing.length} exercices du pack ajoutés`);
+    return missing.length;
+  }
+
+  function packButton() {
+    const n = packMissing(getStore(), getPack()).length;
+    if (!n) return '';
+    return `<button class="btn btn-ghost ex-pack-btn" type="button" data-ex-action="import-pack"
+              title="Exercices U11/U13 prêts à l'emploi, reliés aux principes FFF — modifiables ensuite">
+              📦 Pack U11/U13 (${n})</button>`;
+  }
+
   /* ── Modal ─────────────────────────────────────────────── */
 
   function open() {
@@ -195,6 +243,7 @@
         <div class="ex-toolbar">
           <input type="search" class="ex-search" placeholder="🔍 Rechercher un exercice…"
                  value="${h(search)}" data-ex-action="search" autocomplete="off">
+          ${packButton()}
           <button class="btn btn-primary" type="button" data-ex-action="new">+ Nouvel exercice</button>
         </div>
         ${catTabs}
@@ -620,6 +669,17 @@
       render();
       return true;
     }
+    if (a === 'import-pack') {
+      const n = packMissing(getStore(), getPack()).length;
+      if (!n) { toast('Le pack est déjà dans ta bibliothèque'); return true; }
+      if (!confirm(`Ajouter ${n} exercice${n > 1 ? 's' : ''} U11/U13 à ta bibliothèque ?
+
+Ils sont reliés aux principes FFF et restent modifiables ou supprimables comme les tiens.`)) return true;
+      const added = importPack();
+      toast(`📦 ${added} exercice${added > 1 ? 's' : ''} ajouté${added > 1 ? 's' : ''}`);
+      render();
+      return true;
+    }
     if (a === 'seed-samples') {
       seedSampleExercises();
       toast('🌱 5 exemples ajoutés');
@@ -644,6 +704,7 @@
   window.ExercisesLibrary = {
     open, close, handleAction,
     getAll, getById, createExercise, updateExercise, deleteExercise, markAsUsed,
+    packMissing, importPack,
   };
 
   // Hooks globaux

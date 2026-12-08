@@ -11,8 +11,12 @@
  *  - Alimente la Fiche pré-séance : getPrinciplesForDate() renvoie les 9 principes,
  *    ceux du cycle en cours en tête (📌).
  *
+ *  - v8.58.0 : suggestExercises / suggestForSession — exos de la bibliothèque qui
+ *    couvrent les principes cochés, ceux du cycle et les prioritaires peu travaillés.
+ *
  * Expose : window.SeasonPlanModule.{ open, close, handleAction, getPrinciplesForDate,
- *                                    aggregate, seasonBounds, seasonOfDate }
+ *                                    aggregate, seasonBounds, seasonOfDate,
+ *                                    suggestExercises, suggestForSession }
  */
 (function () {
   'use strict';
@@ -160,6 +164,81 @@
     }));
     items.sort((a, b) => (b.planned - a.planned) || (a.principleNum - b.principleNum));
     return items;
+  }
+
+  /* ── Suggestions d'exos (v8.58.0) ───────────────────── */
+
+  const SUGGEST_WEIGHTS = { selected: 3, planned: 2, gap: 2 };
+  const RECENT_DAYS = 14;
+  const RECENT_PENALTY = 2;
+
+  // Pure (testée). ctx = { exercises, cat, selected:[n], planned:[n], gaps:[n],
+  //                        recentIds:[id], excludeIds:[id], limit }
+  // Score par principe couvert : coché aujourd'hui +3 ; sinon du cycle +2 ;
+  // prioritaire peu travaillé +2 (cumulable avec cycle). Exo utilisé ces
+  // RECENT_DAYS derniers jours : −2 (on varie). Score ≤ 0 → pas suggéré.
+  function suggestExercises(ctx) {
+    const sel = new Set((ctx.selected || []).map(Number));
+    const plan = new Set((ctx.planned || []).map(Number));
+    const gaps = new Set((ctx.gaps || []).map(Number));
+    const recent = new Set(ctx.recentIds || []);
+    const exclude = new Set(ctx.excludeIds || []);
+    const out = [];
+    (ctx.exercises || []).forEach(ex => {
+      if (!ex || exclude.has(ex.id)) return;
+      if (ctx.cat && !(Array.isArray(ex.cat) && ex.cat.includes(ctx.cat))) return;
+      const nums = [...new Set((ex.principes || []).map(validNum).filter(Boolean))];
+      const reasons = [];
+      let score = 0;
+      nums.forEach(n => {
+        if (sel.has(n)) { score += SUGGEST_WEIGHTS.selected; reasons.push({ type: 'selected', num: n }); }
+        else if (plan.has(n)) { score += SUGGEST_WEIGHTS.planned; reasons.push({ type: 'planned', num: n }); }
+        if (gaps.has(n)) { score += SUGGEST_WEIGHTS.gap; reasons.push({ type: 'gap', num: n }); }
+      });
+      if (!reasons.length) return;
+      const isRecent = recent.has(ex.id);
+      if (isRecent) score -= RECENT_PENALTY;
+      if (score <= 0) return;
+      out.push({ ex, score, reasons, recent: isRecent });
+    });
+    out.sort((a, b) => b.score - a.score
+      || (a.ex.usedCount || 0) - (b.ex.usedCount || 0)
+      || String(a.ex.title || '').localeCompare(String(b.ex.title || ''), 'fr'));
+    return out.slice(0, ctx.limit || 5);
+  }
+
+  function addDays(iso, n) {
+    const d = new Date(iso + 'T00:00:00');
+    d.setDate(d.getDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+
+  // Contexte réel pour une séance : cycle de la date, prioritaires peu travaillés
+  // sur la saison, exos utilisés dans les RECENT_DAYS jours avant la date.
+  function suggestForSession(cat, date, selected, excludeIds) {
+    const lib = window.ExercisesLibrary;
+    if (!lib?.getAll) return [];
+    date = date || todayIso();
+    const season = seasonOfDate(date);
+    const store = loadSessions();
+    const agg = aggregate(store, exLookup, cat, season);
+    const gaps = principles()
+      .filter(p => p.priority?.[cat] === 'prioritaire' && (agg.rows[p.num]?.count || 0) < FEW_SESSIONS)
+      .map(p => p.num);
+    const from = addDays(date, -RECENT_DAYS);
+    const recentIds = [];
+    Object.keys(store[cat] || {}).forEach(d => {
+      if (d >= from && d < date) (store[cat][d]?.preparation?.exercises || []).forEach(id => recentIds.push(id));
+    });
+    return suggestExercises({
+      exercises: lib.getAll({ cat }),
+      cat,
+      selected: selected || [],
+      planned: cycleAt(cat, date)?.principes || [],
+      gaps,
+      recentIds,
+      excludeIds,
+    });
   }
 
   /* ── Modal ──────────────────────────────────────────── */
@@ -578,8 +657,7 @@
 
   window.SeasonPlanModule = {
     open, close, handleAction, getPrinciplesForDate, renderHub,
-    aggregate, seasonBounds, seasonOfDate,
-  };
+    aggregate, seasonBounds, seasonOfDate, suggestExercises, suggestForSession };
 
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-plan-action]');

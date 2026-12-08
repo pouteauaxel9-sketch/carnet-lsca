@@ -22,7 +22,7 @@
  *  - APIs externes : network-only
  */
 
-const CACHE_VERSION = 'v8.57.0-rattachement-joueurs';
+const CACHE_VERSION = 'v8.59.0-pack-exos';
 const STATIC_CACHE  = 'cfb-static-'  + CACHE_VERSION;
 const RUNTIME_CACHE = 'cfb-runtime-' + CACHE_VERSION;
 
@@ -57,6 +57,7 @@ const STATIC_ASSETS = [
   './config-fff.js',
   './match-stats.js',
   './pre-seance.js',
+  './exercises-pack.js',
   './exercises-library.js',
   './season-plan.js',
   './pedago-book.js',
