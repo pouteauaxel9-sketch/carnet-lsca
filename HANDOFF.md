@@ -85,13 +85,13 @@ Persisté dans `localStorage['cfb6_state']` via `JSON.stringify(state.data)`.
 
 2. **Sync Supabase au boot** peut écraser les données locales si le push précédent a échoué. Fix v8.48.0 dans `sync-supabase.js` → `mergeStatePreserveExercises()` qui garde les clés locales non-catégorielles si le remote ne les a pas.
 
-3. **PATCH Supabase renvoie parfois 500** (payload trop gros avec les photos base64 d'exos). Pas encore résolu — à creuser : regarder la taille de la colonne `data` Supabase ou passer les photos dans un bucket Storage séparé.
+3. **PATCH Supabase renvoyait des 500 / payload de 5 Mo** — la cause n'était PAS les photos d'exos mais les **captures de séance de la Fiche pré-séance** (`preparation.contenuHtml`, PNG base64 brut, ~4,8 Mo sur 5,1). Fix v8.55.0 : compression à l'import (WebP sinon JPEG, côté max 1600px) + migration au boot (`compressStoredImages`, compare-and-swap) → payload ~2,4 Mo. Le message d'erreur sync affiche maintenant la taille envoyée. Attention aussi au quota localStorage (~5 M caractères par origine). Si ça regrossit : passer les images dans un bucket Supabase Storage.
 
 4. **CACHE_VERSION pas bumpée = navigateur sert la vieille version**. 99% des "ça marche pas chez moi après ton fix" viennent de là. Toujours bump + hard refresh + check `caches.keys().then(console.log)` en console pour valider.
 
 5. **Netlify Functions `fff-proxy`** renvoient parfois du HTML (page d'erreur) quand FFF rate-limit. On a un fallback sur `data/standings.json` (scrapé par GitHub Actions).
 
-6. **J'édite dans un worktree** (`.claude/worktrees/wizardly-kilby-53ff99/`), et la branche est en avance d'un nom différent de `main`. Pour déployer : `git push origin HEAD:main`.
+6. **J'édite dans un worktree** (`.claude/worktrees/…`), et la branche est en avance d'un nom différent de `main`. Pour déployer : `git push origin HEAD:main`. Des commits automatiques (classements FFF, backup Supabase) arrivent sur `main` : si le push est rejeté (non-fast-forward), `git pull --rebase origin main` puis re-push.
 
 ---
 
@@ -109,10 +109,12 @@ J'ai fait un gros audit stratégique récemment. J'ai choisi :
 - v8.48.0 : Fix sync Supabase préservant `_exercises` local
 - v8.49.0 : **Affichage des exos importés sur la fiche PDF** (panneau Séance de droite, en cartes avec photo) — à la place du placeholder "capture d'écran"
 
-**Reste à faire (Phase 2 Chemin 1) :**
-- B — Plan de saison pédagogique (où en est-on des principes FFF ?)
-- C — Carnet pédagogique PDF (export annuel propre pour l'éducateur suivant)
-- D — Analyse par groupe (qui travaille quoi, avec qui)
+**Phase 2 Chemin 1 — terminée :**
+- v8.50.0 → v8.51.1 : B — Plan de saison pédagogique (cycles, principes prévu / réalisé, branché sur pré-séance et Mode Terrain)
+- v8.52.0 : C — Carnet pédagogique PDF (`pedago-book.js`)
+- v8.53.0 : onglet Pédagogie (hub) + menu ⋯ rangé
+- v8.54.0 : D — Analyse des groupes (`groups-analysis.js`)
+- v8.55.0 : compression des captures pré-séance (fix payload sync)
 
 **Autres TODOs qui traînent :**
 - Audit mobile iPhone (postponé, j'ai pas d'iPhone sous la main)

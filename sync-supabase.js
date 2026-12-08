@@ -214,9 +214,13 @@
       updateStatusUI();
       return { ok: true };
     } catch (e) {
-      saveLast({ error: e.message });
+      // v8.55.0 : taille du payload dans l'erreur (diagnostic des 500 « trop gros »)
+      let sizeInfo = '';
+      try { sizeInfo = ' (envoi de ' + (JSON.stringify(data).length / 1e6).toFixed(1) + ' Mo)'; } catch {}
+      const msg = e.message + sizeInfo;
+      saveLast({ error: msg });
       updateStatusUI();
-      return { ok: false, error: e.message };
+      return { ok: false, error: msg };
     } finally {
       pushInFlight = false;
     }

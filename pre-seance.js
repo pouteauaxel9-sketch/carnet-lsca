@@ -531,6 +531,92 @@
 
   /* ── Import image séance ────────────────────────────── */
 
+  // v8.55.0 : redimensionne (côté max 1600px, lisible en A4), fond blanc, WebP/JPEG.
+  // Renvoie l'original si la compression ne fait pas gagner au moins 10 %.
+  const IMG_MAX_SIDE = 1600;
+  const IMG_QUALITY = 0.82;
+  function compressDataUrl(dataUrl) {
+    return new Promise(resolve => {
+      if (!/^data:image\//.test(dataUrl || '')) return resolve(dataUrl);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          let w = img.naturalWidth, hh = img.naturalHeight;
+          if (!w || !hh) return resolve(dataUrl);
+          const r = Math.min(1, IMG_MAX_SIDE / Math.max(w, hh));
+          w = Math.round(w * r); hh = Math.round(hh * r);
+          const canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = hh;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, w, hh);
+          ctx.drawImage(img, 0, 0, w, hh);
+          // WebP d'abord (~45 % de gain sur les captures), JPEG en repli (Safari
+          // n'encode pas le WebP et renvoie du PNG) → on garde le plus léger.
+          let best = dataUrl;
+          ['image/webp', 'image/jpeg'].forEach(type => {
+            const out = canvas.toDataURL(type, IMG_QUALITY);
+            if (out.startsWith('data:' + type) && out.length < best.length) best = out;
+          });
+          resolve(best.length < dataUrl.length * 0.9 ? best : dataUrl);
+        } catch (e) { resolve(dataUrl); }
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
+  // v8.55.0 : migration unique — compresse les captures déjà stockées dans
+  // cfb6_live_sessions_v1 (≈ 4,8 Mo sur 5,1 avant). Idempotent : ne traite que
+  // les images ni JPEG ni WebP, ou > 400 Ko. Écriture en compare-and-swap : si la fiche
+  // a changé pendant la compression, on ne touche pas.
+  const LIVE_KEY = 'cfb6_live_sessions_v1';
+  const IMG_SRC_RE = /src="(data:image\/[^"]+)"/;
+  function needsCompression(src) {
+    return !/^data:image\/(jpeg|webp)/.test(src) || src.length > 400000;
+  }
+  async function compressStoredImages() {
+    let store;
+    try { store = JSON.parse(localStorage.getItem(LIVE_KEY) || '{}') || {}; } catch { return { done: 0 }; }
+    const jobs = [];
+    Object.keys(store).forEach(cat => {
+      Object.keys(store[cat] || {}).forEach(date => {
+        const html = store[cat][date]?.preparation?.contenuHtml;
+        const m = typeof html === 'string' && html.match(IMG_SRC_RE);
+        if (m && needsCompression(m[1])) jobs.push({ cat, date, html, src: m[1] });
+      });
+    });
+    if (!jobs.length) return { done: 0 };
+    const results = [];
+    for (const j of jobs) {
+      const out = await compressDataUrl(j.src);
+      if (out !== j.src) results.push({ ...j, newHtml: j.html.replace(j.src, out) });
+    }
+    if (!results.length) return { done: 0 };
+    // Relecture fraîche juste avant écriture
+    let fresh;
+    try { fresh = JSON.parse(localStorage.getItem(LIVE_KEY) || '{}') || {}; } catch { return { done: 0 }; }
+    let done = 0, saved = 0;
+    results.forEach(r => {
+      const prep = fresh[r.cat]?.[r.date]?.preparation;
+      if (prep && prep.contenuHtml === r.html) {
+        prep.contenuHtml = r.newHtml;
+        saved += r.html.length - r.newHtml.length;
+        done++;
+      }
+    });
+    if (done) localStorage.setItem(LIVE_KEY, JSON.stringify(fresh));
+    return { done, saved };
+  }
+  function scheduleImageMigration() {
+    // Après le bootstrap sync (pull) pour compresser la version à jour
+    setTimeout(() => {
+      compressStoredImages().then(r => {
+        if (r.done) console.info(`[pre-seance] ${r.done} capture(s) compressée(s), −${Math.round(r.saved / 1024)} Ko`);
+      }).catch(e => console.warn('[pre-seance] compression images :', e));
+    }, 4000);
+  }
+
   async function importImage(file) {
     if (!file || !draft) return;
     if (!/^image\//.test(file.type) && !/\.(png|jpe?g|gif|webp)$/i.test(file.name)) {
@@ -539,12 +625,14 @@
     }
     draft.contenuFile = file.name;
     try {
-      const dataUrl = await new Promise((resolve, reject) => {
+      const rawUrl = await new Promise((resolve, reject) => {
         const r = new FileReader();
         r.onload = () => resolve(r.result);
         r.onerror = reject;
         r.readAsDataURL(file);
       });
+      // v8.55.0 : compression (PNG brut = jusqu'à 500 Ko/séance → sync Supabase en 500)
+      const dataUrl = await compressDataUrl(rawUrl);
       draft.contenuHtml = `<div class="ps-pdf-content-image"><img src="${dataUrl}" alt="Séance"></div>`;
       toast('Image importée (' + file.name + ')');
       renderEditor();
@@ -1803,5 +1891,6 @@
     `;
   }
 
-  window.PreSeanceModule = { open, close, handleAction };
+  window.PreSeanceModule = { open, close, handleAction, compressDataUrl, compressStoredImages };
+  if (typeof document !== 'undefined' && !window.__PS_NO_MIGRATION) scheduleImageMigration();
 })();
