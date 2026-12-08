@@ -10,8 +10,18 @@
  *   - Offline : queue les writes, push quand réseau revient
  *   - Config : URL + publishable key stockées dans localStorage
  *
+ * v8.61.0 — Fusion par séance (fin du « dernier qui écrit gagne » sur les séances) :
+ *   - Chaque séance modifiée/supprimée est horodatée dans cfb6_sync_meta_v1
+ *     (hook setItem) ; les séances elles-mêmes ne sont pas modifiées.
+ *   - Au pull ET juste avant chaque push (si le distant a bougé), les séances
+ *     sont fusionnées date par date : la plus récente gagne, une séance présente
+ *     d'un seul côté est gardée, une suppression horodatée l'emporte si plus récente.
+ *   - Autres clés (joueurs, effectif…) : si modifiées localement et pas encore
+ *     envoyées (« dirty »), le pull ne les écrase plus.
+ *   - Pull et push sérialisés (jamais en même temps).
+ *
  * Expose : window.SyncModule.{ configure, isConfigured, getConfig, testConnection,
- *          pullNow, pushNow, getStatus, forgetConfig }
+ *          pullNow, pushNow, getStatus, forgetConfig, mergeSessionStores }
  */
 (function () {
   'use strict';
@@ -21,6 +31,9 @@
   const TABLE     = 'ptits_verts';
   const ROW_ID    = 'main';
   const PUSH_DEBOUNCE_MS = 5000;
+  const LIVE_KEY  = 'cfb6_live_sessions_v1';
+  const META_KEY  = 'cfb6_sync_meta_v1';        // { sessions:{ 'cat|date':{mt,del?} }, dirty:{ key: ts } }
+  const BLOB_META = '_sessionsMeta';            // champ du blob distant portant meta.sessions
 
   // Clés localStorage à synchroniser (données app, pas les préférences per-device)
   // 'cfb6_feeds' retiré en v7.7.2 : la carte Classements lit maintenant
@@ -164,6 +177,170 @@
     }
   }
 
+  /* ── Méta de sync (v8.61.0) ─────────────────────────── */
+
+  let applyingRemote = false;   // écriture issue d'une fusion → ni horodatage, ni dirty, ni push
+  let liveCache = null;         // { raw, strs: Map('cat|date' → JSON) } de la dernière valeur connue
+
+  function loadMeta() {
+    try {
+      const m = JSON.parse(localStorage.getItem(META_KEY) || '{}') || {};
+      if (!m.sessions || typeof m.sessions !== 'object') m.sessions = {};
+      if (!m.dirty || typeof m.dirty !== 'object') m.dirty = {};
+      return m;
+    } catch { return { sessions: {}, dirty: {} }; }
+  }
+  function saveMeta(m) {
+    try { nativeSet(META_KEY, JSON.stringify(m)); } catch (e) { console.warn('[sync] meta :', e); }
+  }
+
+  function sessionStrings(raw) {
+    const strs = new Map();
+    let o;
+    try { o = JSON.parse(raw || '{}') || {}; } catch { return null; }
+    Object.keys(o).forEach(cat => {
+      const byDate = o[cat];
+      if (!byDate || typeof byDate !== 'object') return;
+      Object.keys(byDate).forEach(date => strs.set(cat + '|' + date, JSON.stringify(byDate[date])));
+    });
+    return strs;
+  }
+
+  // Appelé par le hook setItem AVANT l'écriture native : horodate ce qui change.
+  function stampLiveWrite(oldRaw, newRaw) {
+    const oldStrs = liveCache && liveCache.raw === oldRaw ? liveCache.strs : sessionStrings(oldRaw);
+    const newStrs = sessionStrings(newRaw);
+    if (!newStrs) return;
+    liveCache = { raw: newRaw, strs: newStrs };
+    if (!oldStrs) return;
+    const meta = loadMeta();
+    const now = Date.now();
+    let changed = false;
+    newStrs.forEach((str, k) => {
+      if (oldStrs.get(k) !== str) { meta.sessions[k] = { mt: now }; changed = true; }
+    });
+    oldStrs.forEach((_, k) => {
+      if (!newStrs.has(k)) { meta.sessions[k] = { mt: now, del: true }; changed = true; }
+    });
+    if (changed) saveMeta(meta);
+  }
+
+  function markDirty(key) {
+    const meta = loadMeta();
+    meta.dirty[key] = Date.now();
+    saveMeta(meta);
+  }
+
+  // Pure (testée) : fusionne deux stores de séances { cat: { date: séance } }.
+  // lMeta / rMeta : { 'cat|date': { mt, del? } }. La plus récente (mt) gagne ;
+  // à égalité (typiquement 0 = données d'avant v8.61) : séance d'un seul côté
+  // gardée, sinon le distant l'emporte (comportement historique).
+  function mergeSessionStores(local, remote, lMeta, rMeta) {
+    local = local || {}; remote = remote || {}; lMeta = lMeta || {}; rMeta = rMeta || {};
+    const out = {};
+    const meta = {};
+    let localChanged = false, remoteChanged = false;
+    const cats = new Set([...Object.keys(local), ...Object.keys(remote)]);
+    cats.forEach(c => { out[c] = {}; });
+    const keys = new Set();
+    cats.forEach(c => {
+      Object.keys(local[c] || {}).forEach(d => keys.add(c + '|' + d));
+      Object.keys(remote[c] || {}).forEach(d => keys.add(c + '|' + d));
+    });
+    Object.keys(lMeta).forEach(k => keys.add(k));
+    Object.keys(rMeta).forEach(k => keys.add(k));
+
+    keys.forEach(k => {
+      const i = k.indexOf('|');
+      if (i < 0) return;
+      const cat = k.slice(0, i), date = k.slice(i + 1);
+      const l = local[cat] ? local[cat][date] : undefined;
+      const r = remote[cat] ? remote[cat][date] : undefined;
+      const lm = lMeta[k] || null, rm = rMeta[k] || null;
+      const lt = (lm && lm.mt) || 0, rt = (rm && rm.mt) || 0;
+      let pick;
+      if (lt > rt) pick = 'l';
+      else if (rt > lt) pick = 'r';
+      else if (l !== undefined && r === undefined) pick = (rm && rm.del) ? 'r' : 'l';
+      else if (r !== undefined && l === undefined) pick = (lm && lm.del) ? 'l' : 'r';
+      else pick = 'r';
+      const m = pick === 'l' ? lm : rm;
+      const val = (m && m.del) ? undefined : (pick === 'l' ? l : r);
+      if (m) meta[k] = m;
+      if (val !== undefined) {
+        if (!out[cat]) out[cat] = {};
+        out[cat][date] = val;
+      }
+      const same = (a, b) => a === b || (a !== undefined && b !== undefined && JSON.stringify(a) === JSON.stringify(b));
+      if (!same(val, l)) localChanged = true;
+      if (!same(val, r)) remoteChanged = true;
+    });
+    return { store: out, meta, localChanged, remoteChanged };
+  }
+
+  // Intègre un blob distant dans le local. Renvoie { changed, needPush }.
+  function mergeRemoteIntoLocal(remoteBlob) {
+    const meta = loadMeta();
+    let changed = false, needPush = false;
+    const write = (k, v) => {
+      applyingRemote = true;
+      try { localStorage.setItem(k, v); } finally { applyingRemote = false; }
+      if (k === LIVE_KEY) liveCache = { raw: v, strs: sessionStrings(v) };
+      changed = true;
+    };
+    const isNewFormat = SYNC_KEYS.some(k => k in remoteBlob);
+
+    if (!isNewFormat) {
+      // Ancien format (juste state.data) : fusion par catégorie dans cfb6_state
+      if (meta.dirty['cfb6_state']) return { changed, needPush: true };
+      const merged = mergeStatePreserveExercises(remoteBlob);
+      const remoteStr = JSON.stringify(merged);
+      if (remoteStr !== (localStorage.getItem('cfb6_state') || '')) write('cfb6_state', remoteStr);
+      return { changed, needPush };
+    }
+
+    SYNC_KEYS.forEach(k => {
+      if (remoteBlob[k] === undefined) return;
+      if (k === LIVE_KEY) {
+        let localStore = {};
+        try { localStore = JSON.parse(localStorage.getItem(LIVE_KEY) || '{}') || {}; } catch {}
+        const r = mergeSessionStores(localStore, remoteBlob[k], meta.sessions, remoteBlob[BLOB_META] || {});
+        meta.sessions = Object.assign({}, meta.sessions, r.meta);
+        if (r.localChanged) write(LIVE_KEY, JSON.stringify(r.store));
+        if (r.remoteChanged) needPush = true;
+        return;
+      }
+      // Clé modifiée localement et pas encore envoyée → on garde le local, on poussera
+      if (meta.dirty[k]) { needPush = true; return; }
+      let remoteVal = remoteBlob[k];
+      // v8.48.0 : préserver _exercises / _seasonPlan local si absent/vide côté remote
+      if (k === 'cfb6_state') remoteVal = mergeStatePreserveExercises(remoteVal);
+      const remoteStr = typeof remoteVal === 'string' ? remoteVal : JSON.stringify(remoteVal);
+      if (remoteStr !== (localStorage.getItem(k) || '')) write(k, remoteStr);
+    });
+    saveMeta(meta);
+    return { changed, needPush };
+  }
+
+  // Sérialise pull et push (jamais en parallèle)
+  let syncChain = Promise.resolve();
+  function exclusive(fn) {
+    const p = syncChain.then(fn, fn);
+    syncChain = p.catch(() => {});
+    return p;
+  }
+
+  function refreshAppAfterMerge() {
+    if (typeof window.reloadAppFromStorage === 'function') {
+      window.reloadAppFromStorage();
+      window.appUtils?.showToast?.('☁ Données synchronisées depuis le cloud');
+      return true;
+    }
+    window.appUtils?.showToast?.('☁ Données synchronisées — rechargement...');
+    setTimeout(() => location.reload(), 800);
+    return false;
+  }
+
   /* ── Push ───────────────────────────────────────────── */
 
   // Rassemble toutes les clés localStorage à synchroniser en un blob JSON
@@ -192,16 +369,37 @@
     return changed > 0;
   }
 
-  async function pushNow() {
-    if (!isConfigured()) return { ok: false, reason: 'not-configured' };
-    if (!navigator.onLine) return { ok: false, reason: 'offline' };
+  function pushNow() {
+    if (!isConfigured()) return Promise.resolve({ ok: false, reason: 'not-configured' });
+    if (!navigator.onLine) return Promise.resolve({ ok: false, reason: 'offline' });
+    if (pushInFlight) return Promise.resolve({ ok: false, reason: 'in-flight' });
+    return exclusive(pushNowInner);
+  }
+
+  async function pushNowInner() {
     if (pushInFlight) return { ok: false, reason: 'in-flight' };
-
-    const data = collectAllData();
-    if (!Object.keys(data).length) return { ok: false, reason: 'no-data' };
-
     pushInFlight = true;
+    let data = null;
     try {
+      // v8.61.0 : si un autre appareil a poussé depuis notre dernière synchro,
+      // on fusionne d'abord (sinon on écraserait ses séances).
+      const last = loadLast();
+      const head = await apiGet(`${TABLE}?id=eq.${ROW_ID}&select=updated_at`);
+      const remoteAt = head[0]?.updated_at || null;
+      if (remoteAt && remoteAt !== last.remoteUpdatedAt) {
+        const rows = await apiGet(`${TABLE}?id=eq.${ROW_ID}&select=data,updated_at`);
+        if (rows[0]?.data) {
+          const res = mergeRemoteIntoLocal(rows[0].data);
+          if (res.changed) refreshAppAfterMerge();
+        }
+        saveLast({ remoteUpdatedAt: remoteAt });
+      }
+
+      data = collectAllData();
+      if (!Object.keys(data).length) return { ok: false, reason: 'no-data' };
+      const startedAt = Date.now();
+      data[BLOB_META] = loadMeta().sessions;
+
       // Upsert : PATCH d'abord, si aucune ligne modifiée → POST
       const body = { id: ROW_ID, data, device_hint: deviceHint(), updated_at: new Date().toISOString() };
       const patched = await apiPatch(`${TABLE}?id=eq.${ROW_ID}`, body);
@@ -209,14 +407,18 @@
         // Ligne inexistante : on crée
         await apiPost(TABLE, body);
       }
-      saveLast({ pushedAt: new Date().toISOString(), error: null });
+      saveLast({ pushedAt: new Date().toISOString(), error: null, remoteUpdatedAt: body.updated_at });
+      // Clés envoyées : plus « dirty » (sauf si re-modifiées pendant l'envoi)
+      const meta = loadMeta();
+      Object.keys(meta.dirty).forEach(k => { if (meta.dirty[k] <= startedAt) delete meta.dirty[k]; });
+      saveMeta(meta);
       lastPushPayload = data;
       updateStatusUI();
       return { ok: true };
     } catch (e) {
       // v8.55.0 : taille du payload dans l'erreur (diagnostic des 500 « trop gros »)
       let sizeInfo = '';
-      try { sizeInfo = ' (envoi de ' + (JSON.stringify(data).length / 1e6).toFixed(1) + ' Mo)'; } catch {}
+      try { if (data) sizeInfo = ' (envoi de ' + (JSON.stringify(data).length / 1e6).toFixed(1) + ' Mo)'; } catch {}
       const msg = e.message + sizeInfo;
       saveLast({ error: msg });
       updateStatusUI();
@@ -261,54 +463,19 @@
 
   /* ── Bootstrap au chargement de l'app ───────────────── */
 
-  async function bootstrap() {
-    if (!isConfigured()) return;
+  function bootstrap() {
+    if (!isConfigured()) return Promise.resolve();
+    return exclusive(bootstrapInner);
+  }
+
+  async function bootstrapInner() {
     updateStatusUI();
     const pull = await pullNow();
     if (pull.ok && pull.remote?.data) {
-      const remoteBlob = pull.remote.data;
-
-      // Détection du format : nouveau (blob multi-clés) ou ancien (state.data direct)
-      const isNewFormat = SYNC_KEYS.some(k => k in remoteBlob);
-      let changed = false;
-
-      if (isNewFormat) {
-        // Format multi-clés : compare chaque clé et restaure si différente
-        SYNC_KEYS.forEach(k => {
-          if (remoteBlob[k] === undefined) return;
-          let remoteVal = remoteBlob[k];
-          // v8.48.0 : préserver _exercises local si absent/vide côté remote
-          if (k === 'cfb6_state') remoteVal = mergeStatePreserveExercises(remoteVal);
-          const remoteStr = JSON.stringify(remoteVal);
-          const localStr = localStorage.getItem(k) || '';
-          if (remoteStr !== localStr) {
-            localStorage.setItem(k, remoteStr);
-            changed = true;
-          }
-        });
-      } else {
-        // Ancien format (juste state.data) : fusion par catégorie dans cfb6_state
-        const merged = mergeStatePreserveExercises(remoteBlob);
-        const remoteStr = JSON.stringify(merged);
-        const localStr = localStorage.getItem('cfb6_state') || '';
-        if (remoteStr !== localStr) {
-          localStorage.setItem('cfb6_state', remoteStr);
-          changed = true;
-        }
-      }
-
-      if (changed) {
-        // Recharger tout le state en mémoire depuis localStorage
-        if (typeof window.reloadAppFromStorage === 'function') {
-          window.reloadAppFromStorage();
-        } else {
-          // Fallback : recharge la page (dernière ligne de défense)
-          window.appUtils?.showToast?.('☁ Données synchronisées — rechargement...');
-          setTimeout(() => location.reload(), 800);
-          return;
-        }
-        window.appUtils?.showToast?.('☁ Données synchronisées depuis le cloud');
-      }
+      // v8.61.0 : fusion (séances date par date, clés « dirty » protégées)
+      const res = mergeRemoteIntoLocal(pull.remote.data);
+      if (res.changed) refreshAppAfterMerge();
+      if (res.needPush) schedulePush();
     }
     updateStatusUI();
   }
@@ -380,6 +547,7 @@
     testConnection, pullNow, pushNow, schedulePush,
     bootstrap, getStatus, updateStatusUI,
     SYNC_KEYS, collectAllData, applyRemoteData,
+    mergeSessionStores,
   };
 
   /* ── Auto-hook sur localStorage.setItem ─────────────────
@@ -388,9 +556,18 @@
      On intercepte donc setItem pour détecter toute écriture sur une clé
      surveillée et déclencher un push automatique. */
   const nativeSetItem = Storage.prototype.setItem;
+  function nativeSet(key, value) { nativeSetItem.call(window.localStorage, key, value); }
   Storage.prototype.setItem = function (key, value) {
+    const watched = this === window.localStorage && SYNC_KEYS.includes(key);
+    // v8.61.0 : horodatage des séances + marque « dirty » (sauf écriture issue d'une fusion)
+    if (watched && !applyingRemote) {
+      try {
+        if (key === LIVE_KEY) stampLiveWrite(window.localStorage.getItem(LIVE_KEY), value);
+        markDirty(key);
+      } catch (e) { console.warn('[sync] horodatage :', e); }
+    }
     nativeSetItem.call(this, key, value);
-    if (this === window.localStorage && SYNC_KEYS.includes(key)) {
+    if (watched && !applyingRemote) {
       schedulePush();
     }
   };

@@ -54,6 +54,7 @@
 <script src="../roster.js"></script>
 <script src="../exercises-pack.js"></script>
 <script src="../exercises-library.js"></script>
+<script src="../sync-supabase.js"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════
    HARNAIS MINIMAL — describe / it / expect
@@ -694,6 +695,47 @@ describe('SeasonPlanModule.playerPrinciples — principes vus / manqués par jou
     const a = SP.aggregate(store, id => exs[id] || null, 'u13', '2026-2027');
     expect(a.rows[2].count).toBe(5);
     expect(a.rows[5].count).toBe(1);
+  });
+});
+
+// ── Suite 11 : fusion des séances entre appareils (v8.61.0) ──
+describe('SyncModule.mergeSessionStores — fusion séance par séance', () => {
+  const M = window.SyncModule.mergeSessionStores;
+  const S = (txt) => ({ bilan: { bienMarche: txt } });
+
+  it('séances différentes de chaque côté → les deux gardées', () => {
+    const r = M({ u13: { '2026-12-01': S('PC') } }, { u13: { '2026-12-02': S('tel') } }, { 'u13|2026-12-01': { mt: 10 } }, { 'u13|2026-12-02': { mt: 20 } });
+    expect(Object.keys(r.store.u13).sort()).toEqual(['2026-12-01', '2026-12-02']);
+    expect(r.localChanged).toBe(true);
+    expect(r.remoteChanged).toBe(true);
+  });
+
+  it('même séance modifiée des 2 côtés → la plus récente gagne', () => {
+    const l = { u13: { d: S('local') } }, rm = { u13: { d: S('distant') } };
+    expect(M(l, rm, { 'u13|d': { mt: 50 } }, { 'u13|d': { mt: 40 } }).store.u13.d.bilan.bienMarche).toBe('local');
+    expect(M(l, rm, { 'u13|d': { mt: 30 } }, { 'u13|d': { mt: 40 } }).store.u13.d.bilan.bienMarche).toBe('distant');
+  });
+
+  it('sans horodatage (données d\u2019avant) → distant prioritaire, mais séance locale seule gardée', () => {
+    const r = M({ u13: { a: S('local'), b: S('seule') } }, { u13: { a: S('distant') } }, {}, {});
+    expect(r.store.u13.a.bilan.bienMarche).toBe('distant');
+    expect(r.store.u13.b.bilan.bienMarche).toBe('seule');
+  });
+
+  it('suppression horodatée plus récente → séance retirée ; plus ancienne → séance gardée', () => {
+    const del = M({ u13: {} }, { u13: { d: S('x') } }, { 'u13|d': { mt: 90, del: true } }, { 'u13|d': { mt: 10 } });
+    expect(del.store.u13.d).toBe(undefined);
+    expect(del.remoteChanged).toBe(true);
+    const keep = M({ u13: {} }, { u13: { d: S('x') } }, { 'u13|d': { mt: 5, del: true } }, { 'u13|d': { mt: 10 } });
+    expect(keep.store.u13.d.bilan.bienMarche).toBe('x');
+  });
+
+  it('identiques → rien à écrire ni à pousser ; catégories vides conservées', () => {
+    const st = { u13: { d: S('x') }, u7: {} };
+    const r = M(st, JSON.parse(JSON.stringify(st)), { 'u13|d': { mt: 1 } }, { 'u13|d': { mt: 1 } });
+    expect(r.localChanged).toBe(false);
+    expect(r.remoteChanged).toBe(false);
+    expect(Object.keys(r.store).sort()).toEqual(['u13', 'u7']);
   });
 });
 

@@ -83,7 +83,7 @@ Persisté dans `localStorage['cfb6_state']` via `JSON.stringify(state.data)`.
 
 1. **`loadAll()` et `reloadAppFromStorage()`** reconstruisent `state.data` depuis localStorage. **ATTENTION** : ne pas écraser les clés top-level hors CATS (`_exercises` notamment). Fix v8.47.0 : boucle `Object.keys(parsed).forEach` qui préserve.
 
-2. **Sync Supabase au boot** peut écraser les données locales si le push précédent a échoué. Fix v8.48.0 dans `sync-supabase.js` → `mergeStatePreserveExercises()` qui garde les clés locales non-catégorielles si le remote ne les a pas.
+2. **Sync Supabase** : avant v8.61.0, chaque pull (boot, retour au premier plan, toutes les 60 s) remplaçait les clés locales par le distant → modifs non encore poussées perdues, et 2 appareils s'écrasaient. Depuis v8.61.0 : **fusion séance par séance** (horodatage dans `cfb6_sync_meta_v1`, champ `_sessionsMeta` dans le blob distant, `mergeSessionStores` testé), fusion aussi juste avant chaque push si le distant a bougé, clés non-séances modifiées localement (« dirty ») jamais écrasées par un pull, pull/push sérialisés. Limite : `cfb6_state` (joueurs) reste au niveau clé → si 2 appareils modifient des joueurs avant de synchroniser, le dernier à pousser gagne. v8.48.0 `mergeStatePreserveExercises()` toujours appliqué.
 
 3. **PATCH Supabase renvoyait des 500 / payload de 5 Mo** — la cause n'était PAS les photos d'exos mais les **captures de séance de la Fiche pré-séance** (`preparation.contenuHtml`, PNG base64 brut, ~4,8 Mo sur 5,1). Fix v8.55.0 : compression à l'import (WebP sinon JPEG, côté max 1600px) + migration au boot (`compressStoredImages`, compare-and-swap) → payload ~2,4 Mo. Le message d'erreur sync affiche maintenant la taille envoyée. Attention aussi au quota localStorage (~5 M caractères par origine). Si ça regrossit : passer les images dans un bucket Supabase Storage.
 
@@ -122,6 +122,7 @@ J'ai fait un gros audit stratégique récemment. J'ai choisi :
 - v8.58.0 : **Phase 3 — suggestions d'exos** dans la Fiche pré-séance (`SeasonPlanModule.suggestExercises` : principes cochés +3, cycle +2, prioritaires peu travaillés +2, utilisé < 14 j −2). Utile seulement si les exos de la bibliothèque ont leurs principes FFF renseignés.
 - v8.59.0 : **pack de 26 exos U11/U13** rédigés pour l'app (`exercises-pack.js`, ids stables `pack1_xx`), importables via « 📦 Pack U11/U13 » dans la Bibliothèque (`ExercisesLibrary.importPack`, idempotent). Pour un pack v2 : nouveaux ids `pack2_xx`, ne jamais réutiliser un id.
 - v8.60.0 : **suivi individuel par principe** — onglet 🎯 Principes dans « Suivi joueur » (fiche joueur) + compteurs vu/équipe dans l'Analyse des groupes (`SeasonPlanModule.playerPrinciples`). Présence = pointage Mode Terrain, sinon fiche, + joueurs placés en groupe ; séance sans pointage ignorée.
+- v8.61.0 : **sync fusionnée par séance** (voir piège n°2).
 
 **Autres TODOs qui traînent :**
 - Audit mobile iPhone (postponé, j'ai pas d'iPhone sous la main)
