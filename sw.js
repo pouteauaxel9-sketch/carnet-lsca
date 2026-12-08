@@ -22,7 +22,7 @@
  *  - APIs externes : network-only
  */
 
-const CACHE_VERSION = 'v8.55.0-compression-captures';
+const CACHE_VERSION = 'v8.56.0-menage-logos-fiche';
 const STATIC_CACHE  = 'cfb-static-'  + CACHE_VERSION;
 const RUNTIME_CACHE = 'cfb-runtime-' + CACHE_VERSION;
 
@@ -61,10 +61,11 @@ const STATIC_ASSETS = [
   './season-plan.js',
   './pedago-book.js',
   './groups-analysis.js',
-  // pdf-report.js supprimé v8.32.0
-  // pdf-logos.js supprimé v8.32.0
+  // pdf-report.js, pdf-logos.js, feeds-form.js : fichiers supprimés v8.56.0
   './pwa.js',
   './manifest.json',
+  './assets/logo-gj-lsca.png',
+  './assets/logo-louverne-sports.png',
   // CDN
   'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js',
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',

@@ -1497,7 +1497,7 @@ function renderMorphoHistory(prof) {
 function renderPlayerView() {
   // v8.15.0 : l'évaluation complète (40 critères + score + niveau + radar + comparateur)
   // est retirée de la UI. On garde uniquement Profil + Séances (jonglerie + stats matchs).
-  // Le code eval reste en place dans app.js pour ne pas casser pdf-report / career / weekly-focus.
+  // Le code eval reste en place dans app.js pour ne pas casser career.
   const pid = state.selPlayer;
   ensureData(state.cat, pid, state.season);
 

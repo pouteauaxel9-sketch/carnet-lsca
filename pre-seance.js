@@ -1273,8 +1273,11 @@
     });
 
     // Logo conditionnel : U13 → GJ LSCA, sinon Louverné
-    const logos = window.PDF_LOGOS || {};
-    const logoSrc = cat === 'u13' ? (logos.gjLsca || logos.louverne || '') : (logos.louverne || '');
+    // v8.56.0 : fichiers assets/ (pdf-logos.js n'est plus chargé depuis v8.32 →
+    // le logo était remplacé par un texte). URL absolue car la fenêtre d'impression
+    // est un about:blank rempli par document.write.
+    const logoFile = cat === 'u13' ? 'assets/logo-gj-lsca.png' : 'assets/logo-louverne-sports.png';
+    const logoSrc = new URL(logoFile, location.href).href;
     const logoName = cat === 'u13' ? 'GJ LSCA' : 'Louverné Sports';
 
     // Groupes → HTML avec 2 équipes chacun + compo tactique + postes (U11/U13)

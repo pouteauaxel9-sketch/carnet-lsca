@@ -118,7 +118,7 @@ J'ai fait un gros audit stratégique récemment. J'ai choisi :
 
 **Autres TODOs qui traînent :**
 - Audit mobile iPhone (postponé, j'ai pas d'iPhone sous la main)
-- `git rm` définitif de 10+2 fichiers `.js` dormants (déjà commentés dans sw.js)
+- ~~`git rm` des fichiers `.js` dormants~~ fait en v8.56.0 (feeds-form, pdf-logos, pdf-report). Restent 4 maquettes `pre-seance-mockup*.html` à la racine (servies publiquement par Netlify)
 - Potentiellement split app.js en 3 (vues/handlers/render) — pas urgent
 
 ---
