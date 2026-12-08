@@ -494,6 +494,12 @@
     const allEx = window.ExercisesLibrary?.getAll?.() || [];
     const catEx = allEx.filter(e => Array.isArray(e.cat) && e.cat.includes(cat)).length;
     const CATS = window.CATS || ['u13'];
+    // v8.54.0 : stat de la carte Analyse des groupes
+    let groupsStat = 'Groupes de la Fiche pré-séance';
+    try {
+      const ga = window.GroupsAnalysis?.analyze?.(loadSessions(), cat, season, exLookup);
+      if (ga) groupsStat = `<strong>${ga.sessions.length}</strong> séance${ga.sessions.length > 1 ? 's' : ''} avec groupes · ${Object.keys(ga.groups).length} groupe${Object.keys(ga.groups).length > 1 ? 's' : ''}`;
+    } catch (e) { console.warn(e); }
 
     const cycleHtml = cycle ? `
       <div class="pg-cycle">
@@ -551,6 +557,12 @@
             <span class="pg-tool-name">Plan de saison</span>
             <span class="pg-tool-desc">Les 9 principes de jeu FFF travaillés mois par mois, et tes cycles prévus.</span>
             <span class="pg-tool-stat"><strong>${covered}/9</strong> principes abordés · ${agg.sessionsCount} séance${agg.sessionsCount > 1 ? 's' : ''}</span>
+          </button>
+          <button class="pg-tool" type="button" data-action="open-groups-analysis">
+            <span class="pg-tool-icon">👥</span>
+            <span class="pg-tool-name">Analyse des groupes</span>
+            <span class="pg-tool-desc">Qui travaille quoi, avec qui : groupes habituels, coéquipiers fréquents, noyau stable de chaque groupe.</span>
+            <span class="pg-tool-stat">${groupsStat}</span>
           </button>
           <button class="pg-tool" type="button" data-action="open-pedago-book">
             <span class="pg-tool-icon">📘</span>

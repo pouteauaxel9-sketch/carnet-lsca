@@ -2510,6 +2510,12 @@ document.addEventListener('click', event => {
     return;
   }
   // v8.52.0 : carnet pédagogique annuel PDF (Chemin 1 / C)
+  // v8.54.0 : analyse par groupe (Chemin 1 / D)
+  if (action === 'open-groups-analysis') {
+    toggleMoreMenu(false);
+    window.GroupsAnalysis?.open?.(state.cat);
+    return;
+  }
   if (action === 'open-pedago-book') {
     toggleMoreMenu(false);
     window.PedagoBook?.open?.(state.cat);

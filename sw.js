@@ -22,7 +22,7 @@
  *  - APIs externes : network-only
  */
 
-const CACHE_VERSION = 'v8.53.0-lisibilite-onglet-pedagogie';
+const CACHE_VERSION = 'v8.54.0-analyse-groupes';
 const STATIC_CACHE  = 'cfb-static-'  + CACHE_VERSION;
 const RUNTIME_CACHE = 'cfb-runtime-' + CACHE_VERSION;
 
@@ -60,6 +60,7 @@ const STATIC_ASSETS = [
   './exercises-library.js',
   './season-plan.js',
   './pedago-book.js',
+  './groups-analysis.js',
   // pdf-report.js supprimé v8.32.0
   // pdf-logos.js supprimé v8.32.0
   './pwa.js',

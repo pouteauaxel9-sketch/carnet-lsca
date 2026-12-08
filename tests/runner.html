@@ -50,6 +50,7 @@
 <script src="../app-config.js"></script>
 <script src="../season-plan.js"></script>
 <script src="../pedago-book.js"></script>
+<script src="../groups-analysis.js"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════
    HARNAIS MINIMAL — describe / it / expect
@@ -439,6 +440,61 @@ describe('PedagoBook.buildHtml — échappement & sections', () => {
   it('jonglerie affichée début → fin', () => {
     const html = PB.buildHtml(base, {});
     expect(html).toContain('10 → 30');
+  });
+});
+
+// ── Suite 6 : Analyse des groupes (v8.54.0) — module réel groups-analysis.js ──
+describe('GroupsAnalysis.analyze — qui travaille quoi, avec qui', () => {
+  const GA = window.GroupsAnalysis;
+  const store = {
+    u13: {
+      '2026-09-10': { preparation: {
+        groupes: [ { teams: [['Leo', 'Tom'], ['Sam']] }, { teams: [['Zoe'], ['Max']] } ],
+        selectedPrincipleNums: [5], exercises: ['exA'] } },
+      '2026-09-17': { preparation: {
+        groupes: [ { teams: [['Leo', 'Tom'], []] }, { teams: [['Sam', 'Max'], ['Zoe']] } ],
+        selectedPrincipleNums: [8] }, presentPids: ['Leo', 'Tom', 'Sam', 'Max', 'Zoe', 'Absent?Non'] },
+      '2026-09-24': { preparation: { groupes: [ { teams: [[], []] } ], selectedPrincipleNums: [1] } }, // groupes vides → ignorée
+      '2026-06-01': { preparation: { groupes: [ { teams: [['Leo'], []] } ] } }, // saison précédente
+    },
+  };
+  const lookup = id => ({ exA: { principes: [6, 12] } }[id] || null);
+  const r = GA.analyze(store, 'u13', '2026-2027', lookup);
+
+  it('ignore les séances sans groupe et hors saison', () => {
+    expect(r.sessions.length).toBe(2);
+    expect(r.players.Leo.placed).toBe(2);
+  });
+
+  it('répartition par groupe + groupe habituel + stabilité', () => {
+    expect(r.players.Sam.byGroup).toEqual({ 1: 1, 2: 1 });
+    expect(r.players.Leo.mainGroup).toBe(1);
+    expect(r.players.Leo.stability).toBe(100);
+    expect(r.players.Sam.stability).toBe(50);
+  });
+
+  it('coéquipiers = même équipe ; même groupe compté à part', () => {
+    expect(r.players.Leo.mates.Tom).toBe(2);
+    expect(r.players.Leo.mates.Sam).toBe(undefined);
+    expect(r.players.Leo.groupMates.Sam).toBe(1);
+    expect(r.players.Sam.mates.Max).toBe(1);
+  });
+
+  it('principes de la séance (cochés + exos, hors 1-9 ignorés) attribués aux présents', () => {
+    expect(r.players.Leo.principes).toEqual({ 5: 1, 6: 1, 8: 1 });
+    expect(r.players['Absent?Non'].principes).toEqual({ 8: 1 });
+    expect(r.players['Absent?Non'].placed).toBe(0);
+  });
+
+  it('noyau du groupe (≥ 50 %) vs de passage', () => {
+    expect(r.groups[1].sessions).toBe(2);
+    expect(r.groups[1].core.map(x => x.pid)).toEqual(['Leo', 'Tom', 'Sam']);
+    expect(r.groups[2].core.map(x => x.pid).sort()).toEqual(['Max', 'Sam', 'Zoe']);
+  });
+
+  it('store vide → pas de crash', () => {
+    const e = GA.analyze({}, 'u11', '2026-2027', null);
+    expect(e.sessions.length).toBe(0);
   });
 });
 
