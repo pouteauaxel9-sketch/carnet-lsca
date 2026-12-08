@@ -93,6 +93,8 @@ Persisté dans `localStorage['cfb6_state']` via `JSON.stringify(state.data)`.
 
 6. **J'édite dans un worktree** (`.claude/worktrees/…`), et la branche est en avance d'un nom différent de `main`. Pour déployer : `git push origin HEAD:main`. Des commits automatiques (classements FFF, backup Supabase) arrivent sur `main` : si le push est rejeté (non-fast-forward), `git pull --rebase origin main` puis re-push.
 
+7. **L'identifiant d'un joueur (pid) = son nom.** Les séances (`cfb6_live_sessions_v1`) le stockent partout (présences, groupes, pool, objectifs). Avant v8.57.0, renommer un joueur ne migrait que `state.data` → séances orphelines sous l'ancien nom. Fix : `RosterModule.renamePidInSessions` (appelé par `renamePlayer`) + bloc « hors effectif / Rattacher à… » dans l'Analyse des groupes pour réparer l'existant. Tout nouveau stockage par pid doit être migré au renommage.
+
 ---
 
 ## 🧭 Direction stratégique actuelle

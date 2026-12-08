@@ -51,6 +51,7 @@
 <script src="../season-plan.js"></script>
 <script src="../pedago-book.js"></script>
 <script src="../groups-analysis.js"></script>
+<script src="../roster.js"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════
    HARNAIS MINIMAL — describe / it / expect
@@ -495,6 +496,61 @@ describe('GroupsAnalysis.analyze — qui travaille quoi, avec qui', () => {
   it('store vide → pas de crash', () => {
     const e = GA.analyze({}, 'u11', '2026-2027', null);
     expect(e.sessions.length).toBe(0);
+  });
+});
+
+// ── Suite 7 : joueur renommé → séances rattachées (v8.57.0) ──
+describe('Rattachement joueur — RosterModule.renamePidInSessions + GroupsAnalysis.suggestMatch', () => {
+  const R = window.RosterModule;
+  const GA = window.GroupsAnalysis;
+  const mk = () => ({ u13: {
+    '2026-09-01': { presentPids: ['Old Name', 'Tom'], objectives: [{ principleNum: 2, evals: { 'Old Name': 3 } }],
+      preparation: { presentPids: ['Old Name', 'Tom'], pool: [], groupes: [{ teams: [['Old Name', 'Tom'], ['Sam']], formations: { 0: '1-2-1' } }], objectif: 'Old Name' } },
+    '2026-09-08': { presentPids: ['Tom', 'Old Name', 'NEW Name'], preparation: { presentPids: ['Sam'] } },
+    '2026-09-15': { presentPids: ['Tom'] },
+  }, u11: { '2026-09-01': { presentPids: ['Old Name'] } } });
+
+  it('remplace le pid partout (tableaux, groupes, clés) et compte les séances touchées', () => {
+    const st = mk();
+    const n = R.renamePidInSessions(st, 'u13', 'Old Name', 'NEW Name');
+    expect(n).toBe(2);
+    const s1 = st.u13['2026-09-01'];
+    expect(s1.presentPids).toEqual(['NEW Name', 'Tom']);
+    expect(s1.preparation.groupes[0].teams[0]).toEqual(['NEW Name', 'Tom']);
+    expect(s1.objectives[0].evals).toEqual({ 'NEW Name': 3 });
+    expect(s1.preparation.groupes[0].formations[0]).toBe('1-2-1');
+  });
+
+  it('dédoublonne si le nouveau nom était déjà là, ne touche pas les autres catégories', () => {
+    const st = mk();
+    R.renamePidInSessions(st, 'u13', 'Old Name', 'NEW Name');
+    expect(st.u13['2026-09-08'].presentPids).toEqual(['Tom', 'NEW Name']);
+    expect(st.u11['2026-09-01'].presentPids).toEqual(['Old Name']);
+  });
+
+  it('pid identique / vide / catégorie absente → 0', () => {
+    expect(R.renamePidInSessions(mk(), 'u13', 'Tom', 'Tom')).toBe(0);
+    expect(R.renamePidInSessions(mk(), 'u13', '', 'X')).toBe(0);
+    expect(R.renamePidInSessions(mk(), 'u7', 'Tom', 'X')).toBe(0);
+  });
+
+  it('suggestMatch retrouve les renommages réels (casse, accents, tirets, fautes, ordre)', () => {
+    const roster = ['ALVES FERREIRA Ezio', 'ALVES FERREIRA Paolo', 'Chrétien Martin', 'BOTOTELAU Maxime',
+      'LOYANT DELIERE Ewan', 'LAMBOURDE Zack', 'DEHAR Naim', 'HAROUFI Ahmed', 'LETERTRE Swan', 'ROUX Noe', 'Soraya'];
+    expect(GA.suggestMatch('Alves-Ferreira Ézio', roster)).toBe('ALVES FERREIRA Ezio');
+    expect(GA.suggestMatch('CHRETIEN Martin', roster)).toBe('Chrétien Martin');
+    expect(GA.suggestMatch('Bototeleau Maxime', roster)).toBe('BOTOTELAU Maxime');
+    expect(GA.suggestMatch('Loyant Ewan', roster)).toBe('LOYANT DELIERE Ewan');
+    expect(GA.suggestMatch('Lambourde Beunaiche Zack', roster)).toBe('LAMBOURDE Zack');
+    expect(GA.suggestMatch('Nahim Dehar', roster)).toBe('DEHAR Naim');
+    expect(GA.suggestMatch('Hamed Haroufi', roster)).toBe('HAROUFI Ahmed');
+    expect(GA.suggestMatch('LETERTE Swan', roster)).toBe('LETERTRE Swan');
+    expect(GA.suggestMatch('Roux Noé', roster)).toBe('ROUX Noe');
+  });
+
+  it('suggestMatch : rien de proche ou ambigu → null', () => {
+    expect(GA.suggestMatch('CHEVALIER Milan', ['DUPONT Lucas', 'MARTIN Hugo'])).toBe(null);
+    expect(GA.suggestMatch('Lucas', ['DUPONT Lucas', 'MARTIN Lucas'])).toBe(null);
   });
 });
 

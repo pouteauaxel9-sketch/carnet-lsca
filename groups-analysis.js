@@ -9,7 +9,12 @@
  *  - Fiche joueur : coéquipiers fréquents (même équipe), même groupe, principes prioritaires jamais vus
  *  - Par groupe : noyau stable (≥ 50 % des séances du groupe) + joueurs de passage
  *
- * Expose : window.GroupsAnalysis.{ open, close, handleAction, analyze }
+ *
+ * v8.57.0 : noms des séances absents de l'effectif (joueur renommé avant v8.57
+ * ou parti) → signalés « hors effectif » + « Rattacher à… » (suggestion par
+ * similarité de nom, validée par l'éducateur) via RosterModule.relinkSessionsPid.
+ *
+ * Expose : window.GroupsAnalysis.{ open, close, handleAction, analyze, suggestMatch }
  */
 (function () {
   'use strict';
@@ -46,6 +51,47 @@
     return pid;
   }
   function inc(obj, k, n) { obj[k] = (obj[k] || 0) + (n || 1); }
+  function rosterNames(cat) { return (window.JDATA?.[cat]?.players || []).map(p => p.name).filter(Boolean); }
+  function principleLabel(n) { return principles().find(x => x.num === Number(n))?.label || ''; }
+
+  /* ── Suggestion de rattachement (pure, testée) ─────────
+     Mots normalisés (sans accents/casse/tirets) ; un mot de l'ancien nom
+     « correspond » s'il est égal, préfixe (≥ 3 lettres) ou à ≤ 2 fautes
+     (≤ 1 si mot court) d'un mot du candidat. Meilleur score ≥ 1, sinon null.
+     Égalité de score → null (ambigu, on ne devine pas). */
+  function words(x) {
+    return String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().replace(/[^a-z]+/g, ' ').trim().split(' ').filter(Boolean);
+  }
+  function lev(a, b) {
+    if (Math.abs(a.length - b.length) > 2) return 3;
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++) {
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  function wordMatch(a, b) {
+    if (a === b) return true;
+    if (a.length >= 3 && b.length >= 3 && (a.startsWith(b) || b.startsWith(a))) return true;
+    const tol = Math.min(a.length, b.length) <= 5 ? 1 : 2;
+    return lev(a, b) <= tol;
+  }
+  function suggestMatch(oldName, candidates) {
+    const ow = words(oldName);
+    let best = null, bestScore = 0, tie = false;
+    (candidates || []).forEach(c => {
+      const cw = words(c);
+      const score = ow.filter(w => cw.some(x => wordMatch(w, x))).length;
+      if (score > bestScore) { best = c; bestScore = score; tie = false; }
+      else if (score === bestScore && score > 0) tie = true;
+    });
+    return bestScore >= 1 && !tie ? best : null;
+  }
 
   /* ── Analyse (pure, testée dans tests/runner.html) ──── */
 
@@ -207,12 +253,16 @@
     const cat = modal.cat;
     const q = modal.search.trim().toLowerCase();
     const groupNums = Object.keys(d.groups).map(Number).sort((a, b) => a - b);
+    const roster = rosterNames(cat);
+    const inRoster = new Set(roster);
+    const orphans = roster.length ? Object.values(d.players).filter(p => !inRoster.has(p.pid)) : [];
     const list = Object.values(d.players)
       .map(p => ({ ...p, label: playerLabel(p.pid, cat) }))
       .filter(p => !q || p.label.toLowerCase().includes(q) || p.pid.toLowerCase().includes(q))
       .sort((a, b) => (a.mainGroup || 99) - (b.mainGroup || 99) || a.label.localeCompare(b.label, 'fr'));
 
     return `
+      ${orphans.length && !q ? renderOrphans(orphans, roster) : ''}
       <input type="search" class="ex-search ga-search" placeholder="🔍 Rechercher un joueur…"
              value="${h(modal.search)}" data-ga-action="search" autocomplete="off">
       <div class="sp-table-wrap">
@@ -222,12 +272,12 @@
             <th title="Séances où le joueur était placé dans un groupe">Séances</th>
             <th>Répartition</th>
             <th title="Groupe le plus fréquent · % des séances dans ce groupe">Groupe habituel</th>
-            <th>Principes travaillés</th>
+            <th title="Les 4 principes les plus vus · ×N = nombre de séances où il était là">Principes travaillés</th>
           </tr></thead>
           <tbody>
             ${list.map(p => `
               <tr class="ga-row" data-ga-action="open-player" data-pid="${h(p.pid)}">
-                <td class="sp-princ"><span class="ga-link">${h(p.label)}</span></td>
+                <td class="sp-princ"><span class="ga-link">${h(p.label)}</span>${roster.length && !inRoster.has(p.pid) ? ' <span class="ga-off" title="Ce nom n\'existe plus dans l\'effectif (joueur renommé ou parti)">hors effectif</span>' : ''}</td>
                 <td><strong>${p.placed}</strong></td>
                 <td class="ga-bar-cell">
                   <div class="ga-bar" title="${groupNums.map(g => 'G' + g + ' : ' + (p.byGroup[g] || 0)).join(' · ')}">
@@ -236,12 +286,33 @@
                   </div>
                 </td>
                 <td>${p.mainGroup ? groupBadge(p.mainGroup) + ` <span class="sp-muted">${p.stability}%</span>` : '—'}</td>
-                <td class="ga-pr">${topEntries(p.principes, 4).map(([n, k]) => `<span class="sp-chip extra">#${n}·${k}</span>`).join(' ') || '<span class="sp-muted">—</span>'}</td>
+                <td class="ga-pr">${topEntries(p.principes, 4).map(([n, k]) => `<span class="sp-chip extra" title="#${n} ${h(principleLabel(n))} — vu ${k} fois">#${n} <small>×${k}</small></span>`).join(' ') || '<span class="sp-muted">—</span>'}</td>
               </tr>`).join('')}
           </tbody>
         </table>
       </div>
       <p class="sp-hint">Clique un joueur pour voir avec qui il joue le plus. Barre = part des séances dans chaque groupe.</p>`;
+  }
+
+  function renderOrphans(orphans, roster) {
+    const sorted = roster.slice().sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
+    return `
+      <details class="ga-orphans" ${modal.orphansOpen ? 'open' : ''} data-ga-orphans>
+        <summary><strong>⚠ ${orphans.length} nom${orphans.length > 1 ? 's' : ''} hors effectif</strong> — joueur renommé ou parti. <span class="ga-orphans-cta">Voir / rattacher</span></summary>
+        <p>Ces noms apparaissent dans des séances mais plus dans l'effectif ${h(catLabel(modal.cat))}. Si c'est un joueur <strong>renommé</strong>, rattache-le pour fusionner son historique ; si c'est un joueur <strong>parti</strong>, laisse tel quel.</p>
+        ${orphans.sort((a, b) => b.attended - a.attended).map(p => {
+          const sug = suggestMatch(p.pid, roster);
+          return `<div class="ga-orphan">
+            <span class="ga-orphan-name">${h(p.pid)} <small class="sp-muted">${p.attended} séance${p.attended > 1 ? 's' : ''}</small></span>
+            <span class="ga-orphan-arrow">→</span>
+            <select class="ga-orphan-select" data-ga-relink-for="${h(p.pid)}">
+              <option value="">— laisser tel quel —</option>
+              ${sorted.map(n => `<option value="${h(n)}" ${n === sug ? 'selected' : ''}>${h(n)}${n === sug ? ' (suggéré)' : ''}</option>`).join('')}
+            </select>
+            <button class="btn btn-ghost btn-sm" type="button" data-ga-action="relink" data-pid="${h(p.pid)}">Rattacher</button>
+          </div>`;
+        }).join('')}
+      </details>`;
   }
 
   function renderPlayer(d) {
@@ -284,7 +355,7 @@
         <div class="sp-cycle-princ">
           ${ps.map(x => {
             const k = p.principes[x.num] || 0;
-            return `<span class="sp-chip ${k ? 'ok' : (x.priority?.[cat] === 'prioritaire' ? 'todo' : 'extra')}" title="${h(x.label)}">#${x.num} · ${k}</span>`;
+            return `<span class="sp-chip ${k ? 'ok' : (x.priority?.[cat] === 'prioritaire' ? 'todo' : 'extra')}" title="#${x.num} ${h(x.label)} — vu ${k} fois">#${x.num} <small>×${k}</small></span>`;
           }).join(' ')}
         </div>
         ${neverPrio.length ? `<p class="pg-alert" style="margin-top:8px">⚠ Jamais travaillé (prioritaire en ${h(catLabel(cat))}) : ${neverPrio.map(x => '#' + x.num + ' ' + h(x.label)).join(' · ')}</p>` : ''}
@@ -329,6 +400,21 @@
     if (a === 'set-tab') { modal.tab = el.dataset.tab; render(); return true; }
     if (a === 'open-player') { modal.pid = el.dataset.pid; render(); document.querySelector('#groups-analysis-root .sp-body')?.scrollTo(0, 0); return true; }
     if (a === 'back') { modal.pid = null; render(); return true; }
+    if (a === 'relink') {
+      const oldPid = el.dataset.pid;
+      const sel = Array.from(document.querySelectorAll('#groups-analysis-root [data-ga-relink-for]'))
+        .find(x => x.dataset.gaRelinkFor === oldPid);
+      const target = sel?.value;
+      if (!target) { utils().showToast?.('Choisis d\'abord le joueur de l\'effectif'); return true; }
+      if (!window.RosterModule?.relinkSessionsPid) { utils().showToast?.('Module effectif indisponible'); return true; }
+      const ok = window.confirm(`Rattacher « ${oldPid} » à « ${target} » ?\n\nToutes les séances ${catLabel(modal.cat)} où apparaît « ${oldPid} » (présences, groupes, objectifs) seront mises au nom de « ${target} ».\nPour annuler ensuite, il faudra restaurer une sauvegarde JSON.`);
+      if (!ok) return true;
+      const n = window.RosterModule.relinkSessionsPid(modal.cat, oldPid, target);
+      modal.orphansOpen = true;
+      utils().showToast?.(n ? `✅ ${n} séance${n > 1 ? 's' : ''} rattachée${n > 1 ? 's' : ''} à ${target}` : 'Aucune séance modifiée');
+      render();
+      return true;
+    }
     if (a === 'search') {
       modal.search = el.value || '';
       const pos = el.selectionStart;
@@ -340,7 +426,7 @@
     return false;
   }
 
-  window.GroupsAnalysis = { open, close, handleAction, analyze };
+  window.GroupsAnalysis = { open, close, handleAction, analyze, suggestMatch };
 
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-ga-action]');
@@ -348,6 +434,10 @@
     if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') return; // champs → listener input
     if (handleAction(t, e)) e.preventDefault();
   });
+  // Mémorise l'ouverture du bloc « hors effectif » entre deux re-render
+  document.addEventListener('toggle', e => {
+    if (modal && e.target?.matches?.('[data-ga-orphans]')) modal.orphansOpen = e.target.open;
+  }, true);
   document.addEventListener('input', e => {
     const t = e.target;
     if (modal && t?.dataset?.gaAction === 'search') handleAction(t, e);

@@ -1448,7 +1448,7 @@
       ` : ''}
 
       <footer class="ps-pdf-foot">
-        v6.5.0 · Axel Pouteau
+        Carnet Formation · Axel Pouteau
       </footer>
     </div>
 

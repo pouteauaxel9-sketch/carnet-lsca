@@ -5,7 +5,8 @@
  * Permet : ajouter, renommer, supprimer un joueur depuis l'interface.
  *
  * Expose : window.RosterModule.{ applyOverlayToJDATA, openCreate, openManage,
- *           closeModal, handleAction, addPlayer, renamePlayer, removePlayer }
+ *           closeModal, handleAction, addPlayer, renamePlayer, removePlayer,
+ *           renamePidInSessions, relinkSessionsPid }
  */
 (function () {
   'use strict';
@@ -47,6 +48,70 @@
     saveOverlay(overlay);
   }
 
+  /* ── Séances : suivre un joueur renommé (v8.57.0) ─────────
+     Les séances (cfb6_live_sessions_v1) référencent les joueurs par leur nom
+     (pid) : presentPids, groupes, pool, objectifs… Avant v8.57.0 le renommage
+     ne migrait que state.data → les séances gardaient l'ancien nom (doublons
+     dans l'Analyse des groupes, historique coupé). Remplacement générique et
+     EXACT du pid partout dans les séances de la catégorie : valeurs de
+     tableaux/champs et clés d'objets. Tableaux dédoublonnés ; en cas de clé
+     existante sous le nouveau nom, la valeur du nouveau nom est gardée. */
+  const SESSIONS_KEY = 'cfb6_live_sessions_v1';
+
+  // Pure (testée) : modifie store en place, renvoie le nb de séances touchées.
+  function renamePidInSessions(store, cat, oldPid, newPid) {
+    if (!store || !store[cat] || !oldPid || !newPid || oldPid === newPid) return 0;
+    let touched = 0;
+    function walk(node) {
+      let changed = false;
+      if (Array.isArray(node)) {
+        let hit = false;
+        for (let i = 0; i < node.length; i++) {
+          if (node[i] === oldPid) { node[i] = newPid; hit = true; }
+          else if (node[i] && typeof node[i] === 'object') { if (walk(node[i])) changed = true; }
+        }
+        if (hit) {
+          // Dédoublonnage des chaînes (1re occurrence gardée, ordre conservé)
+          const seen = new Set();
+          const kept = node.filter(x => typeof x !== 'string' || (!seen.has(x) && seen.add(x)));
+          node.length = 0;
+          kept.forEach(x => node.push(x));
+          changed = true;
+        }
+        return changed;
+      }
+      if (node && typeof node === 'object') {
+        Object.keys(node).forEach(k => {
+          if (k === oldPid) {
+            if (!(newPid in node)) node[newPid] = node[k];
+            delete node[k];
+            changed = true;
+            return;
+          }
+          const v = node[k];
+          if (v === oldPid) { node[k] = newPid; changed = true; }
+          else if (v && typeof v === 'object') { if (walk(v)) changed = true; }
+        });
+      }
+      return changed;
+    }
+    Object.keys(store[cat]).forEach(date => { if (walk(store[cat][date])) touched++; });
+    return touched;
+  }
+
+  function loadSessionsStore() {
+    try { return JSON.parse(localStorage.getItem(SESSIONS_KEY) || '{}') || {}; }
+    catch { return null; }
+  }
+  // Applique le renommage aux séances stockées. Renvoie le nb de séances modifiées.
+  function relinkSessionsPid(cat, oldPid, newPid) {
+    const store = loadSessionsStore();
+    if (!store) return 0;
+    const n = renamePidInSessions(store, cat, oldPid, newPid);
+    if (n) localStorage.setItem(SESSIONS_KEY, JSON.stringify(store));
+    return n;
+  }
+
   /* ── CRUD ──────────────────────────────────────────────── */
 
   function _list(cat) { return getJDATA()[cat]?.players || []; }
@@ -85,7 +150,9 @@
       utils()?.saveAppState();
     }
     if (s?.selPlayer === oldName) s.selPlayer = trimmed;
-    return { ok: true, name: trimmed };
+    // v8.57.0 : les séances suivent le joueur
+    const sessions = relinkSessionsPid(cat, oldName, trimmed);
+    return { ok: true, name: trimmed, sessions };
   }
 
   function removePlayer(cat, name) {
@@ -263,7 +330,7 @@
       const input = document.querySelector('#roster-input');
       const r = renamePlayer(modal.cat, oldName, input?.value);
       if (!r.ok) { utils()?.showToast(r.msg || 'Échec'); return true; }
-      utils()?.showToast('Joueur renommé');
+      utils()?.showToast('Joueur renommé' + (r.sessions ? ` · ${r.sessions} séance${r.sessions > 1 ? 's' : ''} mise${r.sessions > 1 ? 's' : ''} à jour` : ''));
       modal.editing = null;
       renderModal();
       utils()?.renderAll();
@@ -330,6 +397,8 @@
     addPlayer,
     renamePlayer,
     removePlayer,
+    renamePidInSessions,
+    relinkSessionsPid,
   };
 
   // Applique l'overlay dès le chargement et déclenche un re-render

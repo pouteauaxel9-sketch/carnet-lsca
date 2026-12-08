@@ -12292,3 +12292,17 @@ div.more-menu-label { display: block; padding: 4px 12px 2px; }
 .ga-name span { color: #64748b; font-size: 11px; }
 .ga-names-light .ga-name { background: #f8fafc; border-color: #e2e8f0; color: #334155; }
 @media (max-width: 640px) { .ga-cols { grid-template-columns: 1fr; } .ga-bar-cell { min-width: 70px; } }
+
+/* v8.57.0 — Analyse des groupes : noms hors effectif + rattachement */
+.ga-off { display: inline-block; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #9a3412; background: #ffedd5; border-radius: 6px; padding: 1px 6px; margin-left: 4px; vertical-align: middle; }
+.ga-orphans { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; font-size: 13px; color: #7c2d12; }
+.ga-orphans summary { cursor: pointer; line-height: 1.45; }
+.ga-orphans-cta { color: #c2410c; font-weight: 700; text-decoration: underline; }
+.ga-orphans[open] .ga-orphans-cta { display: none; }
+.ga-orphans p { margin: 8px 0; line-height: 1.45; }
+.ga-orphan { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.1fr) auto; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px dashed #fed7aa; }
+.ga-orphan-name { font-weight: 700; overflow-wrap: anywhere; }
+.ga-orphan-arrow { color: #c2410c; }
+.ga-orphan-select { width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid #fdba74; border-radius: 8px; background: #fff; font: inherit; }
+@media (max-width: 640px) { .ga-orphan { grid-template-columns: 1fr auto; } .ga-orphan-arrow { display: none; } .ga-orphan-name { grid-column: 1 / -1; } }
+.sp-chip small { font-weight: 600; opacity: .75; }
