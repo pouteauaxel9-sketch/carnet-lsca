@@ -59,7 +59,22 @@
   function persistDraft() {
     if (!draft) return;
     if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
+    saveTimer = setTimeout(writeDraft, 400);
+  }
+  // v8.75.0 : écriture immédiate si une sauvegarde est en attente (fermeture / arrière-plan)
+  function flushDraft() {
+    if (!saveTimer) return;
+    clearTimeout(saveTimer);
+    writeDraft();
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', flushDraft);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flushDraft(); });
+  }
+  function writeDraft() {
+    saveTimer = null;
+    if (!draft) return;
+    {
       const store = loadSessions();
       if (!store[draft.cat]) store[draft.cat] = {};
       if (!store[draft.cat][draft.date]) store[draft.cat][draft.date] = {};
@@ -80,7 +95,7 @@
         updatedAt: new Date().toISOString(),
       };
       saveSessions(store);
-    }, 400);
+    }
   }
 
   function sortedPlayers(cat) {
@@ -324,6 +339,7 @@
   }
 
   function close() {
+    flushDraft(); // v8.75.0 : ne pas perdre la dernière modif (sauvegarde différée de 400 ms)
     draft = null;
     teamFilter = '';
     playerSearch = '';
@@ -474,7 +490,7 @@
     const cnt = root.querySelector('.ps-presents-count');
     if (cnt) cnt.textContent = `${draft.presentPids.length}/${total}`;
     const info = root.querySelector('.modal-footer .ps-info');
-    if (info) info.textContent = `${draft.presentPids.length} présent${draft.presentPids.length > 1 ? 's' : ''} · ${draft.principes.length} principe${draft.principes.length > 1 ? 's' : ''} FFF`;
+    if (info) info.textContent = `${draft.presentPids.length} présent${draft.presentPids.length > 1 ? 's' : ''} · ${checkedPrincipesCount()} principe${checkedPrincipesCount() > 1 ? 's' : ''} FFF`;
     attachDnD();
     return true;
   }
@@ -1284,7 +1300,7 @@
           </div>
 
           <div class="modal-footer ps-footer" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
-            <span class="ps-info">${draft.presentPids.length} présent${draft.presentPids.length > 1 ? 's' : ''} · ${draft.principes.length} principe${draft.principes.length > 1 ? 's' : ''} FFF</span>
+            <span class="ps-info">${draft.presentPids.length} présent${draft.presentPids.length > 1 ? 's' : ''} · ${checkedPrincipesCount()} principe${checkedPrincipesCount() > 1 ? 's' : ''} FFF</span>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button class="btn btn-ghost" type="button" data-pre-action="close">Annuler</button>
               <button class="btn btn-primary" type="button" data-pre-action="print">🖨 Générer le PDF</button>
@@ -1622,30 +1638,32 @@
 
     // v8.49.0 : si pas de capture mais des exos importés, les afficher en cartes
     let contenuHtml;
+    let exoPageHtml = '';
     if (draft.contenuHtml) {
       contenuHtml = draft.contenuHtml;
     } else if (Array.isArray(draft.exercises) && draft.exercises.length && window.ExercisesLibrary) {
       const lib = window.ExercisesLibrary;
       const exs = draft.exercises.map(id => lib.getById(id)).filter(Boolean);
       if (exs.length) {
-        contenuHtml = `<div class="ps-pdf-exos">
-          ${exs.map((ex, i) => `
-            <div class="ps-pdf-exo-card">
-              <div class="ps-pdf-exo-head">
-                <span class="ps-pdf-exo-num">${i + 1}</span>
-                <div class="ps-pdf-exo-titleline">
-                  <div class="ps-pdf-exo-title">${h(ex.title)}</div>
-                  ${ex.theme ? `<div class="ps-pdf-exo-theme">🎯 ${h(ex.theme)}</div>` : ''}
-                </div>
-                <span class="ps-pdf-exo-duree">${ex.duree || '—'}'</span>
-              </div>
-              ${ex.photo ? `<div class="ps-pdf-exo-photo"><img src="${ex.photo}" alt="${h(ex.title)}"></div>` : ''}
-              ${ex.consigne ? `<div class="ps-pdf-exo-consigne"><strong>Consigne :</strong> ${h(ex.consigne)}</div>` : ''}
-              ${ex.variantes ? `<div class="ps-pdf-exo-variantes"><strong>Variantes :</strong> ${h(ex.variantes)}</div>` : ''}
-              ${ex.materiel ? `<div class="ps-pdf-exo-materiel"><strong>Matériel :</strong> ${h(ex.materiel)}</div>` : ''}
-            </div>
-          `).join('')}
+        // v8.75.0 : si au moins un exo a une image → page 2 en A4 entière avec les schémas
+        // en grand, EN PLUS de la demi-feuille pliée (qui garde ses images).
+        const withImages = exs.some(exoImageSrc);
+        const grid = (withPhoto) => `<div class="ps-pdf-exos" style="grid-template-columns: repeat(${exoGridCols(exs.length)}, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr)">
+          ${exs.map((ex, i) => exoCardHtml(ex, i, withPhoto)).join('')}
         </div>`;
+        contenuHtml = withImages
+          ? grid(true) + '<div class="ps-pdf-see-p2">🖼 Schémas en grand en page 2</div>'
+          : grid(true);
+        if (withImages) {
+          exoPageHtml = `
+  <div class="ps-exo-page">
+    <div class="ps-exo-page-head">
+      <span class="ps-pdf-kicker">📝 Séance · ${h(catLbl)} · ${h(dateLabel)}</span>
+      <span class="ps-exo-page-obj">${draft.objectif ? '🎯 ' + h(draft.objectif) : ''}</span>
+    </div>
+    <div class="ps-exo-page-body">${grid(true)}</div>
+  </div>`;
+        }
       } else {
         contenuHtml = `<div class="ps-pdf-empty-content">Aucune image de séance importée.<br>💡 Importe une capture d'écran de ta séance depuis l'éditeur.</div>`;
       }
@@ -1687,7 +1705,7 @@
           <div class="ps-pdf-stats">
             <div class="ps-pdf-stat"><strong>${draft.presentPids.length}</strong><span>Prés.</span></div>
             <div class="ps-pdf-stat"><strong>${draft.nbGroupes}</strong><span>Grp.</span></div>
-            <div class="ps-pdf-stat"><strong>${draft.principes.length}</strong><span>Prin.</span></div>
+            <div class="ps-pdf-stat"><strong>${checkedPrincipesCount()}</strong><span>Prin.</span></div>
           </div>
         </div>
 
@@ -1778,6 +1796,8 @@
 
   </div>
 
+${exoPageHtml}
+
   <script>window.addEventListener('load', () => setTimeout(() => window.print(), 400));</script>
 </body></html>`;
 
@@ -1788,6 +1808,47 @@
     if (window.ImageStore) window.ImageStore.inlineHtml(html).then(write, () => write(html));
     else write(html);
     close();
+  }
+
+  // v8.75.0 : nombre de principes COCHÉS pour la séance (avant : les 9 de la liste)
+  function checkedPrincipesCount() {
+    const sel = (draft && draft.selectedPrincipleNums) || [];
+    return ((draft && draft.principes) || []).filter(it => sel.includes(it.principleNum)).length;
+  }
+
+  // v8.75.0 : disposition des cartes exos selon leur nombre (moitié de feuille A4 tournée)
+  // → le schéma occupe toute la place libre de sa carte.
+  function exoGridCols(n) {
+    if (n <= 3) return Math.max(1, n);
+    if (n === 4) return 2;
+    return 3;
+  }
+
+  // v8.75.0 : image d'un exo pour l'impression (schéma dessiné recadré, sinon photo)
+  function exoImageSrc(ex) {
+    if (ex && ex.schema && window.SchemaEditor) {
+      try { return window.SchemaEditor.toPhoto(ex.schema, { crop: true }); } catch {}
+    }
+    return (ex && ex.photo) || '';
+  }
+
+  function exoCardHtml(ex, i, withPhoto) {
+    const src = withPhoto ? exoImageSrc(ex) : '';
+    return `
+            <div class="ps-pdf-exo-card">
+              <div class="ps-pdf-exo-head">
+                <span class="ps-pdf-exo-num">${i + 1}</span>
+                <div class="ps-pdf-exo-titleline">
+                  <div class="ps-pdf-exo-title">${h(ex.title)}</div>
+                  ${ex.theme ? `<div class="ps-pdf-exo-theme">🎯 ${h(ex.theme)}</div>` : ''}
+                </div>
+                <span class="ps-pdf-exo-duree">${ex.duree || '—'}'</span>
+              </div>
+              ${src ? `<div class="ps-pdf-exo-photo"><img src="${src}" alt="${h(ex.title)}"></div>` : ''}
+              ${ex.consigne ? `<div class="ps-pdf-exo-consigne"><strong>Consigne :</strong> ${h(ex.consigne)}</div>` : ''}
+              ${ex.variantes ? `<div class="ps-pdf-exo-variantes"><strong>Variantes :</strong> ${h(ex.variantes)}</div>` : ''}
+              ${ex.materiel ? `<div class="ps-pdf-exo-materiel"><strong>Matériel :</strong> ${h(ex.materiel)}</div>` : ''}
+            </div>`;
   }
 
   function buildPdfCss(gridCols) {
@@ -2154,13 +2215,13 @@
       /* v8.49.0 — Cartes exos de la bibliothèque dans le panneau Séance */
       .ps-pdf-exos {
         width: 100%; height: 100%;
-        display: grid; grid-template-columns: 1fr 1fr;
-        gap: 4mm; padding: 4mm;
+        display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr);
+        gap: 3mm; padding: 1mm;
         overflow: hidden;
       }
       .ps-pdf-exo-card {
         border: 1.5px solid #009640; border-radius: 6px;
-        padding: 3mm; background: #f0fdf4;
+        padding: 2mm; background: #f0fdf4;
         display: flex; flex-direction: column; gap: 2mm;
         overflow: hidden; font-size: 10px; line-height: 1.35;
       }
@@ -2187,20 +2248,49 @@
         padding: 1px 6px; border-radius: 10px;
         font-size: 10px; font-weight: 700; flex-shrink: 0;
       }
+      /* v8.75.0 : le schéma prend toute la hauteur libre de la carte (avant : 30 mm max) */
       .ps-pdf-exo-photo {
-        max-height: 30mm; display: flex; justify-content: center;
+        flex: 1 1 0; min-height: 28mm;
+        display: flex; justify-content: center; align-items: center;
         overflow: hidden;
       }
       .ps-pdf-exo-photo img {
-        max-width: 100%; max-height: 30mm;
+        width: 100%; height: 100%;
         object-fit: contain; border-radius: 4px;
       }
+      .ps-pdf-exo-head, .ps-pdf-exo-consigne, .ps-pdf-exo-variantes, .ps-pdf-exo-materiel { flex: 0 0 auto; }
       .ps-pdf-exo-consigne, .ps-pdf-exo-variantes, .ps-pdf-exo-materiel {
         font-size: 9.5px; color: #0f172a;
       }
       .ps-pdf-exo-consigne strong, .ps-pdf-exo-variantes strong, .ps-pdf-exo-materiel strong {
         color: #009640;
       }
+      /* v8.75.0 : page 2 — exos en grand sur une A4 paysage entière */
+      .ps-fold-landscape-body { flex-direction: column; }
+      .ps-pdf-see-p2 { flex: 0 0 auto; margin-top: 2mm; font-size: 9px; color: #047857; font-weight: 600; text-align: right; width: 100%; }
+      .ps-exo-page {
+        width: 297mm; height: 210mm; padding: 8mm;
+        display: flex; flex-direction: column;
+        break-before: page; page-break-before: always;
+        overflow: hidden;
+      }
+      .ps-exo-page-head {
+        display: flex; justify-content: space-between; align-items: baseline; gap: 6mm;
+        padding-bottom: 6px; margin-bottom: 4mm;
+        border-bottom: 2px solid #009640; flex: 0 0 auto;
+      }
+      .ps-exo-page-obj { font-size: 11px; font-weight: 700; color: #065f46; text-align: right; }
+      .ps-exo-page-body { flex: 1 1 auto; min-height: 0; display: flex; }
+      .ps-exo-page .ps-pdf-exos { gap: 5mm; padding: 0; }
+      .ps-exo-page .ps-pdf-exo-card { font-size: 11px; padding: 3mm; gap: 2.5mm; }
+      .ps-exo-page .ps-pdf-exo-title { font-size: 14px; }
+      .ps-exo-page .ps-pdf-exo-theme { font-size: 10.5px; }
+      .ps-exo-page .ps-pdf-exo-num { width: 24px; height: 24px; font-size: 13px; }
+      .ps-exo-page .ps-pdf-exo-duree { font-size: 12px; }
+      .ps-exo-page .ps-pdf-exo-consigne, .ps-exo-page .ps-pdf-exo-variantes, .ps-exo-page .ps-pdf-exo-materiel { font-size: 10.5px; }
+      /* consigne / variantes / matériel d'abord, puis le schéma qui prend toute la place restante */
+      .ps-exo-page .ps-pdf-exo-photo { min-height: 50mm; align-items: flex-start; order: 10; margin-top: 1mm; }
+      .ps-exo-page .ps-pdf-exo-photo img { height: auto; max-height: 100%; }
     `;
   }
 

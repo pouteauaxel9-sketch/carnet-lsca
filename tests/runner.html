@@ -1208,6 +1208,17 @@ describe('SchemaEditor — schémas d exercice', () => {
     expect(SE.nearestItem(items, { x: 800, y: 600 }, 40)).toBe(-1);
   });
 
+  it('cropBox : cadre serré autour des éléments, minimum garanti, dans le terrain', () => {
+    const b = SE.cropBox({ items: [{ t: 'pA', x: 300, y: 200 }, { t: 'pass', x1: 300, y1: 200, x2: 600, y2: 400 }] });
+    expect(b.x <= 300 - 24 && b.x >= 200).toBe(true);
+    expect(b.x + b.w >= 612 && b.x + b.w <= 700).toBe(true);
+    expect(b.w < 1000 && b.h < 650).toBe(true);
+    const tiny = SE.cropBox({ items: [{ t: 'cone', x: 5, y: 5 }] });
+    expect(tiny).toEqual({ x: 0, y: 0, w: 360, h: 240 });
+    expect(SE.cropBox({ items: [] })).toEqual({ x: 0, y: 0, w: 1000, h: 650 });
+    expect(SE.renderSvg({ items: [{ t: 'cone', x: 5, y: 5 }] }, { crop: true })).toContain('viewBox="0 0 360 240"');
+  });
+
   it('carnet PDF accepte un schéma dessiné comme image', () => {
     const photo = SE.toPhoto({ field: 'libre', items: [{ t: 'cone', x: 100, y: 100 }] });
     const html = window.PedagoBook.buildHtml({ cat: 'u13', season: '2026-2027', educator: '', transmission: '', sessions: [],

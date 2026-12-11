@@ -155,9 +155,35 @@
     }
   }
 
+  // v8.75.0 : cadre serré autour des éléments (pour l'impression : éléments plus grands).
+  // → { x, y, w, h } dans le repère 1000×650 ; terrain entier si aucun élément.
+  function cropBox(schema, margin) {
+    const s = normalize(schema);
+    const m = margin == null ? 50 : margin;
+    if (!s.items.length) return { x: 0, y: 0, w: W, h: H };
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const add = (x, y, r) => { x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r); };
+    s.items.forEach(it => {
+      if ('x' in it) add(it.x, it.y, it.t === 'goal' ? 34 : it.t === 'text' ? 60 : 24);
+      else { add(it.x1, it.y1, 12); add(it.x2, it.y2, 12); }
+    });
+    x0 -= m; y0 -= m; x1 += m; y1 += m;
+    // Taille minimale (un schéma minuscule ne doit pas devenir énorme)
+    const minW = 360, minH = 240;
+    if (x1 - x0 < minW) { const c = (x0 + x1) / 2; x0 = c - minW / 2; x1 = c + minW / 2; }
+    if (y1 - y0 < minH) { const c = (y0 + y1) / 2; y0 = c - minH / 2; y1 = c + minH / 2; }
+    // Rester dans le terrain
+    const shift = (a, b, lo, hi) => { if (a < lo) { b += lo - a; a = lo; } if (b > hi) { a -= b - hi; b = hi; } return [Math.max(lo, a), Math.min(hi, b)]; };
+    [x0, x1] = shift(x0, x1, 0, W);
+    [y0, y1] = shift(y0, y1, 0, H);
+    return { x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
+  }
+
   // SVG complet (autonome : utilisable en <img src="data:image/svg+xml,…">).
+  // opts.crop : cadre serré autour des éléments (cropBox).
   function renderSvg(schema, opts) {
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">`
+    const b = opts && opts.crop ? cropBox(schema) : { x: 0, y: 0, w: W, h: H };
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b.x} ${b.y} ${b.w} ${b.h}" width="${b.w}" height="${b.h}">`
       + svgInner(schema, opts) + `</svg>`;
   }
   function svgInner(schema, opts) {
@@ -170,8 +196,8 @@
       + (opts && opts.preview ? opts.preview : '');
   }
 
-  function toPhoto(schema) {
-    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(renderSvg(schema));
+  function toPhoto(schema, opts) {
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(renderSvg(schema, opts));
   }
 
   // Élément le plus proche d'un point (tolérance pour le doigt) : -1 si aucun.
@@ -406,5 +432,5 @@
     handleAction(t);
   }, true);
 
-  window.SchemaEditor = { open, close, renderSvg, toPhoto, normalize, wavePath, nextNumber, nearestItem, TOOLS, FIELDS };
+  window.SchemaEditor = { open, close, renderSvg, toPhoto, normalize, wavePath, nextNumber, nearestItem, cropBox, TOOLS, FIELDS };
 })();
