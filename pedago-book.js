@@ -209,6 +209,8 @@
 
     return {
       cat, season, matrix,
+      levels: plan.levels && typeof plan.levels === 'object' ? plan.levels : {},
+      levelsLog: Array.isArray(plan.levelsLog) ? plan.levelsLog : [],
       period: period?.start ? { label: period.label || 'Cycle', start, end } : null,
       educator: window.EducatorModule?.getEducatorName?.() || '',
       transmission: plan.transmission || '',
@@ -232,6 +234,12 @@
     const ps = principles();
     const edited = new Date().toLocaleDateString('fr-FR', { day:'2-digit', month:'long', year:'numeric' });
     const plabel = n => ps.find(p => p.num === n)?.label || '';
+    const LV = { decouverte: '🌱 Découverte', 'en-cours': '🔄 En cours', acquis: '✅ Acquis' };
+    const levelCell = n => {
+      const lv = data.levels?.[n];
+      if (!lv || !LV[lv.level]) return '<span class="pb-muted">—</span>';
+      return `${LV[lv.level]}<div class="pb-note">depuis le ${h(shortDate(lv.date))}</div>`;
+    };
     let secNo = 0;
     const num = () => ++secNo + '. ';
     const periodLbl = data.period ? `${h(data.period.label)} · ${h(shortDate(data.period.start))} → ${h(shortDate(data.period.end))}` : '';
@@ -268,17 +276,18 @@
       principesHtml = `
         <section class="pb-page">
           <h2 class="pb-h2">${num()}Principes de jeu FFF</h2>
-          <p class="pb-muted">Nombre de séances où chaque principe a été travaillé (principes cochés dans la fiche pré-séance, principes des exercices importés, objectifs Mode Terrain). Priorité FFF ${h(catLabel(cat))} : 🟢 prioritaire · 🟡 secondaire · ⚪ non prioritaire.</p>
+          <p class="pb-muted">Nombre de séances où chaque principe a été travaillé (principes cochés dans la fiche pré-séance, principes des exercices importés, objectifs Mode Terrain). Priorité FFF ${h(catLabel(cat))} : 🟢 prioritaire · 🟡 secondaire · ⚪ non prioritaire. Niveau du groupe (Plan de saison) : 🌱 découverte → 🔄 en cours → ✅ acquis.</p>
           <table class="pb-table pb-heat">
-            <thead><tr><th class="l">Principe</th><th></th>${months.map(m => `<th>${MONTH_LBL[m]}</th>`).join('')}<th>Total</th></tr></thead>
+            <thead><tr><th class="l">Principe</th><th></th><th>Niveau</th>${months.map(m => `<th>${MONTH_LBL[m]}</th>`).join('')}<th>Total</th></tr></thead>
             <tbody>
               ${['avec', 'sans'].map(ph => `
-                <tr class="pb-phase"><td colspan="${months.length + 3}">${ph === 'avec' ? '⚽ On a le ballon' : "🛡 On n'a pas le ballon"}</td></tr>
+                <tr class="pb-phase"><td colspan="${months.length + 4}">${ph === 'avec' ? '⚽ On a le ballon' : "🛡 On n'a pas le ballon"}</td></tr>
                 ${ps.filter(p => p.phase === ph).map(p => {
                   const r = data.agg.rows[p.num] || { count:0, byMonth:{} };
                   return `<tr>
                     <td class="l"><b>#${p.num}</b> ${h(p.label)}</td>
                     <td>${PRI[p.priority?.[cat]] || ''}</td>
+                    <td class="nowrap">${levelCell(p.num)}</td>
                     ${months.map(m => `<td class="${heat(r.byMonth[m])}">${r.byMonth[m] || ''}</td>`).join('')}
                     <td><b>${r.count}</b></td>
                   </tr>`;

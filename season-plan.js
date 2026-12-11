@@ -22,6 +22,12 @@
   'use strict';
 
   const SESSIONS_KEY = 'cfb6_live_sessions_v1';
+  // v8.68.0 : niveau d'acquisition d'un principe par la catégorie
+  const LEVELS = [
+    { key: 'decouverte', label: 'Découverte', icon: '🌱' },
+    { key: 'en-cours',   label: 'En cours',   icon: '🔄' },
+    { key: 'acquis',     label: 'Acquis',     icon: '✅' },
+  ];
   const FEW_SESSIONS = 3; // en dessous, un principe prioritaire est « peu travaillé »
   const MONTHS = ['08','09','10','11','12','01','02','03','04','05','06','07'];
   const MONTH_LBL = { '08':'Aoû','09':'Sep','10':'Oct','11':'Nov','12':'Déc','01':'Jan','02':'Fév','03':'Mar','04':'Avr','05':'Mai','06':'Juin','07':'Juil' };
@@ -221,6 +227,50 @@
     return (row?.dates || []).filter(d => d >= start && d <= end).length;
   }
 
+  /* ── v8.68.0 : niveaux d'acquisition (purs, testés) ─────────── */
+
+  function levelInfo(key) { return LEVELS.find(l => l.key === key) || null; }
+
+  // node = plan de la catégorie/saison ({ cycles, levels, levelsLog }).
+  // Niveau suivant dans le cycle : aucun → Découverte → En cours → Acquis → aucun.
+  function nextLevel(cur) {
+    const i = LEVELS.findIndex(l => l.key === cur);
+    return i < 0 ? LEVELS[0].key : i === LEVELS.length - 1 ? '' : LEVELS[i + 1].key;
+  }
+
+  // Fixe le niveau d'un principe à une date ('' = effacer). Garde l'historique
+  // (levelsLog) : un seul changement par principe et par jour (le dernier gagne).
+  function setLevel(node, num, level, date) {
+    num = validNum(num);
+    if (!node || !num) return null;
+    if (level && !levelInfo(level)) return null;
+    if (!node.levels || typeof node.levels !== 'object') node.levels = {};
+    if (!Array.isArray(node.levelsLog)) node.levelsLog = [];
+    if (level) node.levels[num] = { level, date };
+    else delete node.levels[num];
+    node.levelsLog = node.levelsLog.filter(e => !(e.num === num && e.date === date));
+    node.levelsLog.push({ num, level: level || '', date });
+    node.levelsLog.sort((a, b) => a.date.localeCompare(b.date) || a.num - b.num);
+    return level || '';
+  }
+
+  function levelOf(node, num) {
+    const l = node?.levels?.[validNum(num)];
+    return l && levelInfo(l.level) ? l : null;
+  }
+
+  // Étapes successives d'un principe : [{ level, date }] (effacements exclus, doublons fusionnés)
+  function levelTimeline(node, num) {
+    num = validNum(num);
+    const out = [];
+    (node?.levelsLog || []).filter(e => e.num === num).forEach(e => {
+      if (!e.level) { out.length = 0; return; }
+      if (out.length && out[out.length - 1].level === e.level) return;
+      out.push({ level: e.level, date: e.date });
+    });
+    return out;
+  }
+
   /* ── Store plan ─────────────────────────────────────── */
 
   function planFor(cat, season) {
@@ -327,11 +377,12 @@
   // Pure (testée). Principes prioritaires (et ceux du cycle en cours) pas travaillés
   // depuis staleDays jours, ou jamais sur la saison — uniquement les séances AVANT date.
   // → [{ num, reason:'never'|'stale', lastDate, days, planned, priority }]
-  function principleAlerts({ sessionsStore, exLookup, cat, date, season, priorityNums, plannedNums, selected, staleDays }) {
+  function principleAlerts({ sessionsStore, exLookup, cat, date, season, priorityNums, plannedNums, selected, staleDays, acquiredNums }) {
     const before = {};
     Object.entries((sessionsStore && sessionsStore[cat]) || {}).forEach(([d, s]) => { if (d < date) before[d] = s; });
     const agg = aggregate({ [cat]: before }, exLookup, cat, season);
     const sel = new Set((selected || []).map(Number));
+    (acquiredNums || []).forEach(n => sel.add(Number(n))); // v8.68.0 : un principe acquis ne déclenche plus d'alerte
     const planned = new Set((plannedNums || []).map(Number));
     const prio = new Set((priorityNums || []).map(Number));
     const lim = staleDays || STALE_DAYS;
@@ -353,6 +404,8 @@
       priorityNums: principles().filter(p => p.priority?.[cat] === 'prioritaire').map(p => p.num),
       plannedNums: cycleAt(cat, date)?.principes || [],
       selected,
+      acquiredNums: Object.entries(readPlan(cat, seasonOfDate(date)).levels || {})
+        .filter(([, v]) => v?.level === 'acquis').map(([n]) => Number(n)),
     });
   }
 
@@ -461,6 +514,7 @@
     };
 
     const ps = principles();
+    const planNode = readPlan(cat, season);
     const priOf = p => p.priority?.[cat] || 'secondaire';
     const covered = ps.filter(p => agg.rows[p.num]?.count > 0).length;
     const gaps = ps.filter(p => priOf(p) === 'prioritaire' && (agg.rows[p.num]?.count || 0) < FEW_SESSIONS);
@@ -475,7 +529,7 @@
     const tableRows = PHASES.map(ph => {
       const list = ps.filter(p => p.phase === ph.key);
       return `
-        <tr class="sp-phase-row"><td colspan="${months.length + 3}">${ph.label}</td></tr>
+        <tr class="sp-phase-row"><td colspan="${months.length + 4}">${ph.label}</td></tr>
         ${list.map(p => {
           const r = agg.rows[p.num] || { count:0, byMonth:{} };
           const pri = PRI[priOf(p)] || PRI.secondaire;
@@ -485,6 +539,15 @@
               <span class="sp-princ-lbl">${h(p.label)}</span>
             </td>
             <td class="sp-pri" title="${h(pri.label)} en ${h((window.CAT_LABELS?.[cat] || cat).toUpperCase())}">${pri.icon}</td>
+            <td class="sp-level-cell">${(() => {
+              const lv = levelOf(planNode, p.num);
+              const info = lv && levelInfo(lv.level);
+              const steps = levelTimeline(planNode, p.num);
+              const tip = (info ? info.label + ' depuis le ' + fmtDate(lv.date) : 'Pas encore évalué')
+                + (steps.length > 1 ? ' — ' + steps.map(s => levelInfo(s.level)?.label + ' ' + fmtDate(s.date)).join(' → ') : '')
+                + ' · touche pour changer';
+              return `<button type="button" class="sp-level sp-level-${info ? info.key : 'none'}" data-plan-action="cycle-level" data-num="${p.num}" title="${h(tip)}">${info ? info.icon + ' ' + h(info.label) : '—'}</button>`;
+            })()}</td>
             ${months.map(m => {
               const n = r.byMonth[m] || 0;
               const pl = plannedMonth(p.num, m);
@@ -545,12 +608,14 @@
             <table class="sp-table">
               <thead><tr>
                 <th>Principe</th><th title="Priorité FFF pour la catégorie">Prio</th>
+                <th title="Niveau d'acquisition du groupe — touche pour changer">Niveau</th>
                 ${months.map(m => `<th>${MONTH_LBL[m]}</th>`).join('')}
                 <th>Total</th>
               </tr></thead>
               <tbody>${tableRows}</tbody>
             </table>
           </div>
+          <p class="sp-hint">Niveau : 🌱 Découverte → 🔄 En cours → ✅ Acquis (touche pour changer, la date est gardée). Un principe acquis ne remonte plus dans « À reprendre ».</p>
           <p class="sp-hint">Source : Fiches pré-séance (principes cochés + principes des exos importés) et objectifs Mode Terrain.</p>
         </section>
 
@@ -639,6 +704,14 @@
       // Ne consommer le clic que si on ferme (sinon preventDefault sur labels & co)
       if (event && event.target === el && el.classList.contains('modal-overlay')) { close(); return true; }
       return false;
+    }
+    if (a === 'cycle-level') {
+      const node = planFor(modal.cat, season);
+      const cur = levelOf(node, el.dataset.num)?.level || '';
+      const next = nextLevel(cur);
+      setLevel(node, el.dataset.num, next, todayIso());
+      persist(next ? `#${el.dataset.num} : ${levelInfo(next).label}` : `#${el.dataset.num} : niveau effacé`);
+      render(); return true;
     }
     if (a === 'open-book') { const c = modal.cat; close(); window.PedagoBook?.open?.(c); return true; }
     if (a === 'set-cat') { modal.cat = el.dataset.cat; modal.mode = 'view'; render(); return true; }
@@ -802,7 +875,8 @@
     open, close, handleAction, getPrinciplesForDate, renderHub,
     aggregate, seasonBounds, seasonOfDate, suggestExercises, suggestForSession,
     playerPrinciples, renderPlayerPrinciplesWidget,
-    principleState, toggleSessionPrinciple, sessionPrinciples, principleAlerts, alertsForSession };
+    principleState, toggleSessionPrinciple, sessionPrinciples, principleAlerts, alertsForSession,
+    LEVELS, levelInfo, nextLevel, setLevel, levelOf, levelTimeline };
 
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-plan-action]');

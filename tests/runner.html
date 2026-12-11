@@ -1007,6 +1007,50 @@ describe('Carnet pédagogique — période et principes par joueur', () => {
   });
 });
 
+// ── Suite 18 : niveaux d'acquisition des principes (v8.68.0) ──
+describe('Plan de saison — niveaux d acquisition', () => {
+  const SP = window.SeasonPlanModule;
+
+  it('nextLevel : aucun → Découverte → En cours → Acquis → aucun', () => {
+    expect(SP.nextLevel('')).toBe('decouverte');
+    expect(SP.nextLevel('decouverte')).toBe('en-cours');
+    expect(SP.nextLevel('en-cours')).toBe('acquis');
+    expect(SP.nextLevel('acquis')).toBe('');
+  });
+
+  it('setLevel garde la date, un seul changement par jour, refuse les valeurs invalides', () => {
+    const node = { cycles: [] };
+    SP.setLevel(node, 5, 'decouverte', '2026-09-10');
+    SP.setLevel(node, 5, 'en-cours', '2026-10-20');
+    SP.setLevel(node, 5, 'acquis', '2026-10-20');
+    expect(SP.levelOf(node, 5)).toEqual({ level: 'acquis', date: '2026-10-20' });
+    expect(node.levelsLog.length).toBe(2);
+    expect(SP.levelTimeline(node, 5).map(s => s.level)).toEqual(['decouverte', 'acquis']);
+    expect(SP.setLevel(node, 12, 'acquis', '2026-10-21')).toBe(null);
+    expect(SP.setLevel(node, 5, 'expert', '2026-10-21')).toBe(null);
+    SP.setLevel(node, 5, '', '2026-11-01');
+    expect(SP.levelOf(node, 5)).toBe(null);
+    expect(SP.levelTimeline(node, 5)).toEqual([]);
+  });
+
+  it('principleAlerts : un principe acquis ne déclenche plus d alerte', () => {
+    const base = { sessionsStore: { u13: {} }, exLookup: () => null, cat: 'u13', date: '2026-12-08', season: '2026-2027', priorityNums: [5, 8] };
+    expect(SP.principleAlerts(base).map(x => x.num)).toEqual([5, 8]);
+    expect(SP.principleAlerts(Object.assign({}, base, { acquiredNums: [8] })).map(x => x.num)).toEqual([5]);
+  });
+
+  it('carnet PDF : colonne Niveau avec date', () => {
+    const PB = window.PedagoBook;
+    const data = { cat: 'u13', season: '2026-2027', educator: '', transmission: '', sessions: [], exercises: [], players: [],
+      agg: { rows: { 5: { count: 2, byMonth: { '10': 2 }, dates: [] } }, sessionsCount: 2, sessionsWithPrinciple: 2 }, cycles: [],
+      stats: { sessions: 2, avgPresents: null, principesCovered: 1, exercises: 0, players: 0 },
+      levels: { 5: { level: 'en-cours', date: '2026-10-20' } } };
+    const html = PB.buildHtml(data, { sections: { principes: true } });
+    expect(html).toContain('🔄 En cours');
+    expect(html).toContain('depuis le');
+  });
+});
+
 // Auto-run au chargement pour voir le résultat tout de suite
 runAll();
 </script>
