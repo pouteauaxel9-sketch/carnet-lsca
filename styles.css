@@ -12416,3 +12416,26 @@ div.more-menu-label { display: block; padding: 4px 12px 2px; }
 .ps-players-fast-list { grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); align-content: start; }
 .ps-player-row { padding: 4px 10px; }
 .ps-player-toggle { min-height: 36px; }
+
+/* v8.66.0 — Fiche pré-séance : principes à reprendre */
+.ps-pr-alerts { border: 1px solid #fcd34d; background: #fffbeb; border-radius: 10px; padding: 8px 10px; margin: 6px 0 10px; display: flex; flex-direction: column; gap: 6px; }
+.ps-pr-alerts-head { font-size: 12px; font-weight: 800; color: #92400e; text-transform: uppercase; letter-spacing: .03em; }
+.ps-pr-alert { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ps-pr-alert-txt { font-size: 13px; color: #1e293b; min-width: 0; flex: 1 1 200px; }
+.ps-pr-alert-txt small { display: block; color: #92400e; font-size: 11px; }
+.ps-pr-alert-btns { display: flex; gap: 6px; flex-shrink: 0; }
+
+/* v8.66.1 — Fiche pré-séance : objectif + timing + rappels empilés à gauche, principes à droite */
+.ps-fields-grid { align-items: start; }
+.ps-fields-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ps-field-objectif .ps-textarea { flex: none; min-height: 56px; }
+.ps-field-rappels .ps-textarea { min-height: 64px; }
+.ps-field-principes { position: sticky; top: 0; }
+@media (max-width: 780px) {
+  /* Une colonne : objectif, principes, timing, rappels */
+  .ps-fields-col { display: contents; }
+  .ps-field-objectif { order: 1; }
+  .ps-field-principes { order: 2; position: static; }
+  .ps-field-timing { order: 3; }
+  .ps-field-rappels { order: 4; }
+}

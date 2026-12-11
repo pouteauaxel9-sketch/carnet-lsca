@@ -216,8 +216,14 @@
         toast('📝 Préparation existante rechargée');
       }
     } else {
-      // Nouvelle préparation : présents par défaut = Mode Terrain du jour, sinon tout l'effectif
-      let presentPids = livePresentPids.length ? cleanArray(livePresentPids) : sortedPlayers(cat);
+      // Nouvelle préparation : présents par défaut = Mode Terrain du jour, sinon (v8.66.0)
+      // les présents de la dernière séance, sinon tout l'effectif (première séance).
+      const last = lastPresents(store, cat, date);
+      const lastClean = last ? cleanArray(last.pids) : [];
+      let presentPids = livePresentPids.length ? cleanArray(livePresentPids)
+        : lastClean.length ? lastClean
+        : sortedPlayers(cat);
+      const presentsFrom = !livePresentPids.length && lastClean.length ? last.date : null;
 
       // v8.29.0 : récupère les groupes de la DERNIÈRE pré-séance de cette catégorie
       // pour éviter de refaire la compo à chaque nouvelle séance.
@@ -260,11 +266,40 @@
         timing: 'Échauffement · 10 min\nAtelier 1 · 20 min\nAtelier 2 · 20 min\nJeu final · 15 min\nDébrief · 5 min',
         rappels: '',
       };
-      if (reusedFromDate) {
-        toast(`📋 Groupes repris de la séance du ${formatDateFr(reusedFromDate)}`);
+      if (reusedFromDate || presentsFrom) {
+        toast(`📋 ${presentsFrom ? 'Présents' : ''}${presentsFrom && reusedFromDate ? ' et groupes' : reusedFromDate ? 'Groupes' : ''} repris de la séance du ${formatDateFr(presentsFrom || reusedFromDate)}`);
       }
     }
 
+    renderEditor();
+  }
+
+  // v8.66.0 (pure, testée) : présents de la dernière séance AVANT la date.
+  // Priorité au pointage réel du Mode Terrain, sinon présents prévus dans la fiche.
+  function lastPresents(store, cat, currentDate) {
+    const byDate = (store && store[cat]) || {};
+    const dates = Object.keys(byDate).filter(d => d < currentDate).sort((a, b) => b.localeCompare(a));
+    for (const d of dates) {
+      const s = byDate[d] || {};
+      const live = Array.isArray(s.presentPids) ? s.presentPids.filter(Boolean) : [];
+      const prep = Array.isArray(s.preparation?.presentPids) ? s.preparation.presentPids.filter(Boolean) : [];
+      const pids = live.length ? live : prep;
+      if (pids.length) return { date: d, pids: [...new Set(pids)], source: live.length ? 'terrain' : 'fiche' };
+    }
+    return null;
+  }
+
+  // Remplace la liste des présents (retire des groupes ceux qui ne sont plus là, ajoute les autres au pool).
+  function setPresents(pids) {
+    if (!draft) return;
+    const valid = new Set(sortedPlayers(draft.cat));
+    const next = [...new Set(pids)].filter(pid => valid.has(pid));
+    const keep = new Set(next);
+    draft.presentPids = next;
+    draft.groupes = draft.groupes.map(g => ({ ...g, teams: (g.teams || [[], []]).map(tm => (tm || []).filter(pid => keep.has(pid))) }));
+    const assigned = new Set();
+    draft.groupes.forEach(g => g.teams.forEach(tm => tm.forEach(pid => assigned.add(pid))));
+    draft.pool = next.filter(pid => !assigned.has(pid));
     renderEditor();
   }
 
@@ -784,12 +819,36 @@
   let exPickerProc = '';   // v8.65.0 : filtre procédé ('' = tous)
   let exPickerTheme = '';  // v8.65.0 : filtre thème ('p:5' principe FFF · 't:tag')
 
-  function openExPicker() {
+  function openExPicker(theme) {
     exPickerOpen = true;
     exPickerSearch = '';
     exPickerProc = '';
-    exPickerTheme = '';
+    exPickerTheme = theme || '';
     renderExPicker();
+  }
+
+  // v8.66.0 : « À reprendre » — prioritaires / cycle pas travaillés depuis 3 semaines (ou jamais).
+  function renderPrincipleAlerts() {
+    if (!draft || !window.SeasonPlanModule?.alertsForSession) return '';
+    let alerts = [];
+    try { alerts = window.SeasonPlanModule.alertsForSession(draft.cat, draft.date, draft.selectedPrincipleNums || []); }
+    catch (e) { console.warn('[pre-seance] alertes principes', e); return ''; }
+    if (!alerts.length) return '';
+    return `
+      <div class="ps-pr-alerts">
+        <div class="ps-pr-alerts-head">⚠ À reprendre</div>
+        ${alerts.map(a => `
+          <div class="ps-pr-alert">
+            <div class="ps-pr-alert-txt">
+              <strong>#${a.num}</strong> ${h(principleLabelOf(a.num))}
+              <small>${a.reason === 'never' ? 'pas encore travaillé cette saison' : `dernière fois il y a ${a.days} j (${h(formatDateFr(a.lastDate))})`}${a.priority ? ' · prioritaire' : ''}${a.planned ? ' · 📌 cycle' : ''}</small>
+            </div>
+            <div class="ps-pr-alert-btns">
+              <button class="ps-btn" type="button" data-pre-action="toggle-principe" data-num="${a.num}">☐ Cocher</button>
+              <button class="ps-btn" type="button" data-pre-action="open-ex-picker" data-theme="p:${a.num}">📚 Exos</button>
+            </div>
+          </div>`).join('')}
+      </div>`;
   }
 
   function closeExPicker() {
@@ -1053,18 +1112,64 @@
             </section>
 
             <!-- Grille 4 champs 2x2 -->
+            <!-- v8.66.1 : à gauche objectif + timing + rappels, à droite principes -->
             <div class="ps-fields-grid">
-              <section class="ps-panel ps-field-panel">
-                <h4>🎯 Objectif spécifique</h4>
-                <textarea class="ps-textarea" rows="4"
-                          placeholder="Ex: Améliorer la circulation du ballon en supériorité numérique..."
-                          data-pre-action="set-objectif">${h(draft.objectif)}</textarea>
-              </section>
+              <div class="ps-fields-col">
+                <section class="ps-panel ps-field-panel ps-field-objectif">
+                  <h4>🎯 Objectif spécifique</h4>
+                  <textarea class="ps-textarea" rows="2"
+                            placeholder="Ex: Améliorer la circulation du ballon en supériorité numérique..."
+                            data-pre-action="set-objectif">${h(draft.objectif)}</textarea>
+                </section>
 
-              <section class="ps-panel ps-field-panel">
+                <section class="ps-panel ps-field-panel ps-field-timing">
+                  <h4>⏱ Timing de la séance
+                    <button class="ps-btn ps-btn-import-ex" type="button"
+                            data-pre-action="open-ex-picker"
+                            title="Importer un exercice depuis ta bibliothèque">
+                      📚 Importer un exo${(() => { const n = draftSuggestions().length; return n ? ` <span class="ps-sugg-badge" title="${n} exo${n > 1 ? 's' : ''} de ta bibliothèque couvre${n > 1 ? 'nt' : ''} les principes visés">💡 ${n}</span>` : ''; })()}
+                    </button>
+                  </h4>
+                  <textarea class="ps-textarea" rows="5"
+                            placeholder="Une phase par ligne, ex: Échauffement · 10 min"
+                            data-pre-action="set-timing">${h(draft.timing)}</textarea>
+                  ${(() => {
+                    const ids = Array.isArray(draft.exercises) ? draft.exercises : [];
+                    if (!ids.length || !window.ExercisesLibrary) return '';
+                    const lib = window.ExercisesLibrary;
+                    const exs = ids.map((id, i) => ({ ex: lib.getById(id), i })).filter(x => x.ex);
+                    if (!exs.length) return '';
+                    return `
+                      <div class="ps-imported-exos">
+                        <div class="ps-imported-exos-label">📚 Exos importés (apparaîtront sur la fiche) :</div>
+                        <ul class="ps-imported-exos-list">
+                          ${exs.map(({ ex, i }) => `
+                            <li>
+                              <span class="ps-imported-exo-title">${h(ex.title)}</span>
+                              <span class="ps-imported-exo-duree">${ex.duree || '—'}'</span>
+                              ${ex.photo ? '<span class="ps-imported-exo-photo-flag" title="Photo incluse">📸</span>' : ''}
+                              <button class="ps-imported-exo-remove" type="button"
+                                      data-pre-action="remove-imported-ex" data-idx="${i}"
+                                      title="Retirer cet exo de la fiche">×</button>
+                            </li>`).join('')}
+                        </ul>
+                      </div>`;
+                  })()}
+                </section>
+
+                <section class="ps-panel ps-field-panel ps-field-rappels">
+                  <h4>⚠ Rappels du jour</h4>
+                  <textarea class="ps-textarea" rows="3"
+                            placeholder="Ex: Rendre les nouveaux maillots, penser au retour de blessure de X..."
+                            data-pre-action="set-rappels">${h(draft.rappels)}</textarea>
+                </section>
+              </div>
+
+              <section class="ps-panel ps-field-panel ps-field-principes">
                 <h4>🎯 Principes travaillés ${draft.date < todayIso() ? '' : 'aujourd\'hui'}
                   <small>(${(draft.selectedPrincipleNums || []).length}/${draft.principes.length})</small>
                 </h4>
+                ${renderPrincipleAlerts()}
                 ${draft.principes.length ? `
                   <div class="ps-principes-actions">
                     <button class="ps-btn" type="button" data-pre-action="all-principes">Tout cocher</button>
@@ -1091,48 +1196,6 @@
                 <button class="ps-btn" type="button" data-pre-action="open-season-plan"
                         title="Voir les principes prévus / travaillés sur la saison">🗓 Plan de saison</button>
               </section>
-
-              <section class="ps-panel ps-field-panel">
-                <h4>⏱ Timing de la séance
-                  <button class="ps-btn ps-btn-import-ex" type="button"
-                          data-pre-action="open-ex-picker"
-                          title="Importer un exercice depuis ta bibliothèque">
-                    📚 Importer un exo${(() => { const n = draftSuggestions().length; return n ? ` <span class="ps-sugg-badge" title="${n} exo${n > 1 ? 's' : ''} de ta bibliothèque couvre${n > 1 ? 'nt' : ''} les principes visés">💡 ${n}</span>` : ''; })()}
-                  </button>
-                </h4>
-                <textarea class="ps-textarea" rows="5"
-                          placeholder="Une phase par ligne, ex: Échauffement · 10 min"
-                          data-pre-action="set-timing">${h(draft.timing)}</textarea>
-                ${(() => {
-                  const ids = Array.isArray(draft.exercises) ? draft.exercises : [];
-                  if (!ids.length || !window.ExercisesLibrary) return '';
-                  const lib = window.ExercisesLibrary;
-                  const exs = ids.map((id, i) => ({ ex: lib.getById(id), i })).filter(x => x.ex);
-                  if (!exs.length) return '';
-                  return `
-                    <div class="ps-imported-exos">
-                      <div class="ps-imported-exos-label">📚 Exos importés (apparaîtront sur la fiche) :</div>
-                      <ul class="ps-imported-exos-list">
-                        ${exs.map(({ ex, i }) => `
-                          <li>
-                            <span class="ps-imported-exo-title">${h(ex.title)}</span>
-                            <span class="ps-imported-exo-duree">${ex.duree || '—'}'</span>
-                            ${ex.photo ? '<span class="ps-imported-exo-photo-flag" title="Photo incluse">📸</span>' : ''}
-                            <button class="ps-imported-exo-remove" type="button"
-                                    data-pre-action="remove-imported-ex" data-idx="${i}"
-                                    title="Retirer cet exo de la fiche">×</button>
-                          </li>`).join('')}
-                      </ul>
-                    </div>`;
-                })()}
-              </section>
-
-              <section class="ps-panel ps-field-panel">
-                <h4>⚠ Rappels du jour</h4>
-                <textarea class="ps-textarea" rows="5"
-                          placeholder="Ex: Rendre les nouveaux maillots, penser au retour de blessure de X..."
-                          data-pre-action="set-rappels">${h(draft.rappels)}</textarea>
-              </section>
             </div>
 
             <!-- v8.37.0 : bandeau Équipe active quand mode clic-rapide -->
@@ -1150,6 +1213,11 @@
                 <div class="ps-presents-actions">
                   <button class="ps-btn" type="button" data-pre-action="all-presents">Tout cocher</button>
                   <button class="ps-btn" type="button" data-pre-action="none-presents">Tout décocher</button>
+                  ${(() => {
+                    const lp = lastPresents(loadSessions(), draft.cat, draft.date);
+                    return lp ? `<button class="ps-btn" type="button" data-pre-action="last-presents"
+                      title="Cocher les ${lp.pids.length} présents de la séance du ${h(formatDateFr(lp.date))}${lp.source === 'terrain' ? ' (pointage Mode Terrain)' : ''}">↺ Comme le ${h(formatDateFr(lp.date))}</button>` : '';
+                  })()}
                 </div>
               </div>
               <div class="ps-presents-tools">
@@ -1401,6 +1469,11 @@
     }
     if (a === 'all-presents') { setAllPresents(true); return true; }
     if (a === 'none-presents') { setAllPresents(false); return true; }
+    if (a === 'last-presents') {
+      const lp = lastPresents(loadSessions(), draft.cat, draft.date);
+      if (lp) { setPresents(lp.pids); toast(`↺ ${draft.presentPids.length} présents repris du ${formatDateFr(lp.date)}`); }
+      return true;
+    }
     if (a === 'player-search') {
       playerSearch = el.value || '';
       applyPlayerSearch();
@@ -1431,7 +1504,7 @@
     if (a === 'set-timing') { setTiming(el.value); return true; }
     // v8.44.0 : picker exo biblio depuis la section timing de la pré-séance
     if (a === 'open-ex-picker') {
-      openExPicker();
+      openExPicker(el.dataset.theme || '');
       return true;
     }
     if (a === 'close-ex-picker') {
@@ -2117,6 +2190,6 @@
     `;
   }
 
-  window.PreSeanceModule = { open, close, handleAction, compressDataUrl, compressStoredImages, matchPlayer };
+  window.PreSeanceModule = { open, close, handleAction, compressDataUrl, compressStoredImages, matchPlayer, lastPresents };
   if (typeof document !== 'undefined' && !window.__PS_NO_MIGRATION) scheduleImageMigration();
 })();

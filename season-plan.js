@@ -320,6 +320,42 @@
     return d.toISOString().slice(0, 10);
   }
 
+  /* ── v8.66.0 : alertes « principe à reprendre » pour la Fiche pré-séance ── */
+  const STALE_DAYS = 21;
+  function daysBetween(a, b) { return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000); }
+
+  // Pure (testée). Principes prioritaires (et ceux du cycle en cours) pas travaillés
+  // depuis staleDays jours, ou jamais sur la saison — uniquement les séances AVANT date.
+  // → [{ num, reason:'never'|'stale', lastDate, days, planned, priority }]
+  function principleAlerts({ sessionsStore, exLookup, cat, date, season, priorityNums, plannedNums, selected, staleDays }) {
+    const before = {};
+    Object.entries((sessionsStore && sessionsStore[cat]) || {}).forEach(([d, s]) => { if (d < date) before[d] = s; });
+    const agg = aggregate({ [cat]: before }, exLookup, cat, season);
+    const sel = new Set((selected || []).map(Number));
+    const planned = new Set((plannedNums || []).map(Number));
+    const prio = new Set((priorityNums || []).map(Number));
+    const lim = staleDays || STALE_DAYS;
+    const out = [];
+    new Set([...prio, ...planned]).forEach(num => {
+      if (sel.has(num)) return;
+      const last = agg.rows[num]?.lastDate || null;
+      const days = last ? daysBetween(last, date) : null;
+      if (last && days < lim) return;
+      out.push({ num, reason: last ? 'stale' : 'never', lastDate: last, days, planned: planned.has(num), priority: prio.has(num) });
+    });
+    return out.sort((a, b) => (a.reason === b.reason ? (b.days || 0) - (a.days || 0) : a.reason === 'never' ? -1 : 1) || a.num - b.num);
+  }
+
+  function alertsForSession(cat, date, selected) {
+    date = date || todayIso();
+    return principleAlerts({
+      sessionsStore: loadSessions(), exLookup, cat, date, season: seasonOfDate(date),
+      priorityNums: principles().filter(p => p.priority?.[cat] === 'prioritaire').map(p => p.num),
+      plannedNums: cycleAt(cat, date)?.principes || [],
+      selected,
+    });
+  }
+
   // Contexte réel pour une séance : cycle de la date, prioritaires peu travaillés
   // sur la saison, exos utilisés dans les RECENT_DAYS jours avant la date.
   function suggestForSession(cat, date, selected, excludeIds) {
@@ -766,7 +802,7 @@
     open, close, handleAction, getPrinciplesForDate, renderHub,
     aggregate, seasonBounds, seasonOfDate, suggestExercises, suggestForSession,
     playerPrinciples, renderPlayerPrinciplesWidget,
-    principleState, toggleSessionPrinciple, sessionPrinciples };
+    principleState, toggleSessionPrinciple, sessionPrinciples, principleAlerts, alertsForSession };
 
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-plan-action]');

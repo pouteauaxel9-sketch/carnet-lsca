@@ -926,6 +926,43 @@ describe('Choix d exo (procédé / thème) et recherche de joueur', () => {
   });
 });
 
+// ── Suite 16 : présents de la dernière séance + principes à reprendre (v8.66.0) ──
+describe('Fiche pré-séance — présents par défaut et alertes principes', () => {
+  const P = window.PreSeanceModule;
+  const SP = window.SeasonPlanModule;
+
+  it('lastPresents : dernière séance avant la date, pointage Mode Terrain prioritaire', () => {
+    const store = { u13: {
+      '2026-12-01': { presentPids: ['a', 'b'], preparation: { presentPids: ['a', 'b', 'c'] } },
+      '2026-12-03': { presentPids: [], preparation: { presentPids: ['c', 'd', 'd'] } },
+      '2026-12-05': { presentPids: ['z'] },
+    } };
+    const r = P.lastPresents(store, 'u13', '2026-12-04');
+    expect(r.date).toBe('2026-12-03');
+    expect(r.pids).toEqual(['c', 'd']);
+    expect(r.source).toBe('fiche');
+    expect(P.lastPresents(store, 'u13', '2026-12-02').source).toBe('terrain');
+    expect(P.lastPresents(store, 'u13', '2026-12-01')).toBe(null);
+    expect(P.lastPresents({}, 'u11', '2026-12-01')).toBe(null);
+  });
+
+  it('principleAlerts : jamais / plus de 21 j, séances après la date ignorées, cochés exclus', () => {
+    const store = { u13: {
+      '2026-11-01': { preparation: { selectedPrincipleNums: [5] } },
+      '2026-11-25': { preparation: { selectedPrincipleNums: [8] } },
+      '2026-12-20': { preparation: { selectedPrincipleNums: [9] } },
+    } };
+    const base = { sessionsStore: store, exLookup: () => null, cat: 'u13', date: '2026-12-08', season: '2026-2027', priorityNums: [5, 8, 9] };
+    const r = SP.principleAlerts(base);
+    expect(r.map(x => x.num + ':' + x.reason)).toEqual(['9:never', '5:stale']);
+    expect(r[1].days).toBe(37);
+    expect(SP.principleAlerts(Object.assign({}, base, { selected: [9] })).map(x => x.num)).toEqual([5]);
+    const withCycle = SP.principleAlerts(Object.assign({}, base, { priorityNums: [], plannedNums: [2] }));
+    expect(withCycle.length).toBe(1);
+    expect(withCycle[0].planned).toBe(true);
+  });
+});
+
 // Auto-run au chargement pour voir le résultat tout de suite
 runAll();
 </script>
