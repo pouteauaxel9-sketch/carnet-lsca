@@ -1100,6 +1100,23 @@ describe('SyncModule.mergeKeyed — fusion joueurs / exos / plan unité par unit
   });
 });
 
+// ── Suite 20 : stockage iPhone (v8.70.0) ──
+describe('BackupModule — espace de stockage', () => {
+  const B = window.BackupModule;
+  it('storageUsage : compte clés + valeurs, niveaux ok / warn / full', () => {
+    expect(B.storageUsage([['ab', 'cdef']], 100).chars).toBe(6);
+    expect(B.storageUsage([['k', 'x'.repeat(60)]], 100).level).toBe('ok');
+    expect(B.storageUsage([['k', 'x'.repeat(75)]], 100).level).toBe('warn');
+    expect(B.storageUsage([['k', 'x'.repeat(95)]], 100).level).toBe('full');
+  });
+  it('isQuotaError reconnaît Chrome, Safari et Firefox', () => {
+    expect(B.isQuotaError({ name: 'QuotaExceededError' })).toBe(true);
+    expect(B.isQuotaError({ code: 22 })).toBe(true);
+    expect(B.isQuotaError({ name: 'NS_ERROR_DOM_QUOTA_REACHED' })).toBe(true);
+    expect(B.isQuotaError(new TypeError('x'))).toBe(false);
+  });
+});
+
 // Auto-run au chargement pour voir le résultat tout de suite
 runAll();
 </script>

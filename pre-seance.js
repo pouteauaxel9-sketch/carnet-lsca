@@ -434,8 +434,8 @@
           </button>
           <select class="ps-player-slot-sel ${slot ? 'sel-g' + slot.gi : ''}"
                   data-pre-action="set-player-slot" data-pid="${h(pid)}">
-            <option value="nonplace" ${selectVal === 'nonplace' ? 'selected' : ''}>— Absent</option>
-            <option value="pool" ${selectVal === 'pool' ? 'selected' : ''}>👥 Présent (pool)</option>
+            <option value="nonplace" ${selectVal === 'nonplace' ? 'selected' : ''}>Absent</option>
+            <option value="pool" ${selectVal === 'pool' ? 'selected' : ''}>Présent</option>
             ${slotOptions.map(o => {
               const label = `G${o.gi + 1}·${o.ti === 0 ? 'A' : 'B'}`;
               const key = `g${o.gi}t${o.ti}`;

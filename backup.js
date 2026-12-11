@@ -277,6 +277,14 @@
       <div class="bk-now">
         <div><strong>Aujourd'hui</strong> : ${cur.players} joueurs · ${cur.sessions} séances · ${cur.exercises} exos</div>
         <div class="bk-muted">Dernier fichier téléchargé : ${lastExport ? h(fmtAt(lastExport)) : 'jamais'}</div>
+        ${(() => {
+          const u = currentUsage();
+          const pct = Math.min(100, Math.round(u.ratio * 100));
+          return `<div class="bk-usage bk-usage-${u.level}" title="Safari (iPhone) limite ce stockage à environ 5 Mo">
+            <div class="bk-usage-bar"><span style="width:${pct}%"></span></div>
+            <div class="bk-muted">Espace utilisé : ${(u.chars / 1e6).toFixed(1)} Mo sur ~5 Mo (${pct} %)${u.level !== 'ok' ? ' — pense à alléger les fiches importées (images)' : ''}</div>
+          </div>`;
+        })()}
         <div class="bk-actions">
           <button class="btn btn-primary" type="button" data-backup-action="export">💾 Télécharger maintenant</button>
           <button class="btn btn-ghost" type="button" data-backup-action="snapshot-now">📸 Faire une copie</button>
@@ -315,6 +323,7 @@
     const a = el.dataset.backupAction;
     if (a === 'overlay') { if (ev && ev.target === el) close(); return; }
     if (a === 'close') return close();
+    if (a === 'open') { storageBanner('none'); return open(); }
     if (a === 'export') { exportFull(); return open(); }
     if (a === 'snapshot-now') {
       try { await saveSnapshot('manual', 'Copie manuelle'); toast('📸 Copie faite'); }
@@ -337,6 +346,75 @@
     handleAction(t, ev);
   });
 
+  /* ── v8.70.0 : espace de stockage (Safari iOS ≈ 5 Mo pour localStorage) ── */
+
+  const STORAGE_LIMIT_CHARS = 5e6; // estimation prudente (Safari) — sert à l'indicateur
+  // Pure (testée) : caractères utilisés + part de la limite estimée.
+  function storageUsage(entries, limit) {
+    let chars = 0;
+    (entries || []).forEach(([k, v]) => { chars += String(k || '').length + String(v || '').length; });
+    const lim = limit || STORAGE_LIMIT_CHARS;
+    return { chars, ratio: chars / lim, level: chars / lim >= 0.9 ? 'full' : chars / lim >= 0.7 ? 'warn' : 'ok' };
+  }
+  function currentUsage() {
+    const entries = [];
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); entries.push([k, localStorage.getItem(k)]); } } catch {}
+    return storageUsage(entries);
+  }
+  function isQuotaError(e) {
+    return !!e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014);
+  }
+  function storageBanner(kind) {
+    let el = document.getElementById('storage-banner');
+    if (kind === 'none') { if (el) el.remove(); return; }
+    if (sessionStorage.getItem('storageBannerClosed') === kind) return;
+    if (!el) { el = document.createElement('div'); el.id = 'storage-banner'; document.body.appendChild(el); }
+    const u = currentUsage();
+    el.className = 'storage-banner storage-banner-' + kind;
+    el.setAttribute('role', 'alert');
+    el.innerHTML = kind === 'full'
+      ? `<strong>⚠ Stockage plein sur cet appareil</strong> : la dernière modification <u>n'a pas été enregistrée</u>.
+         Télécharge une sauvegarde maintenant, puis supprime des fiches importées lourdes (images).
+         <span class="storage-banner-btns"><button type="button" data-backup-action="open">💾 Sauvegarder</button>
+         <button type="button" data-storage-close="full">×</button></span>`
+      : `<strong>Stockage presque plein</strong> (${Math.round(u.ratio * 100)} % de l'espace estimé sur iPhone).
+         Pense à télécharger une sauvegarde.
+         <span class="storage-banner-btns"><button type="button" data-backup-action="open">💾 Sauvegarder</button>
+         <button type="button" data-storage-close="warn">×</button></span>`;
+  }
+  document.addEventListener('click', ev => {
+    const c = ev.target.closest('[data-storage-close]');
+    if (!c) return;
+    sessionStorage.setItem('storageBannerClosed', c.dataset.storageClose);
+    storageBanner('none');
+  });
+
+  // Toute écriture refusée pour quota → bandeau rouge (au lieu d'une perte silencieuse).
+  // L'erreur est relancée : les appelants gardent leur comportement.
+  if (typeof Storage !== 'undefined' && !Storage.prototype.__quotaGuard) {
+    const prevSet = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      try { return prevSet.call(this, key, value); }
+      catch (e) {
+        if (isQuotaError(e)) {
+          console.error('[storage] quota dépassé pour', key, e);
+          try { setTimeout(() => storageBanner('full'), 0); } catch {}
+        }
+        throw e;
+      }
+    };
+    Storage.prototype.__quotaGuard = true;
+  }
+
+  // Au démarrage : demander un stockage persistant (évite l'effacement par le navigateur)
+  // et prévenir si on approche de la limite.
+  if (!window.__BACKUP_NO_AUTO) {
+    setTimeout(() => {
+      try { navigator.storage?.persist?.().catch(() => {}); } catch {}
+      if (currentUsage().level !== 'ok') storageBanner('warn');
+    }, 3000);
+  }
+
   // Copie auto : 15 s après l'ouverture, puis à chaque passage en arrière-plan.
   if (!window.__BACKUP_NO_AUTO) {
     setTimeout(maybeAutoSnapshot, 15000);
@@ -345,6 +423,6 @@
 
   window.BackupModule = {
     KEYS, open, close, exportFull, importObject, maybeAutoSnapshot, saveSnapshot, listSnapshots,
-    detectFormat, summarize, toPrune, needsSnapshot, signature,
+    detectFormat, summarize, toPrune, needsSnapshot, signature, storageUsage, currentUsage, isQuotaError,
   };
 })();
