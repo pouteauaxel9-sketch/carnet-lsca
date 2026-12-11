@@ -22,7 +22,7 @@
  *  - APIs externes : network-only
  */
 
-const CACHE_VERSION = 'v8.71.0-images-indexeddb';
+const CACHE_VERSION = 'v8.72.0-editeur-schemas';
 const STATIC_CACHE  = 'cfb-static-'  + CACHE_VERSION;
 const RUNTIME_CACHE = 'cfb-runtime-' + CACHE_VERSION;
 
@@ -61,6 +61,7 @@ const STATIC_ASSETS = [
   './pre-seance.js',
   './exercises-pack.js',
   './exercises-pack-axel.js',
+  './schema-editor.js',
   './exercises-library.js',
   './season-plan.js',
   './pedago-book.js',

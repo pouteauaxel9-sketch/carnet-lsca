@@ -12466,3 +12466,37 @@ div.more-menu-label { display: block; padding: 4px 12px 2px; }
 .bk-usage-bar span { display: block; height: 100%; background: #22c55e; }
 .bk-usage-warn .bk-usage-bar span { background: #f59e0b; }
 .bk-usage-full .bk-usage-bar span { background: #ef4444; }
+
+/* v8.72.0 — Éditeur de schémas d'exercice */
+#schema-editor-root .sch-overlay { z-index: 10050; }
+.sch-box { max-width: 980px; width: 100%; display: flex; flex-direction: column; max-height: 96vh; max-height: 96dvh; }
+.sch-bar { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 16px 6px; }
+.sch-chip { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 600; color: #334155; cursor: pointer; }
+.sch-chip.on { background: #0f172a; border-color: #0f172a; color: #fff; }
+.sch-tools { display: flex; gap: 6px; overflow-x: auto; padding: 4px 16px 8px; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.sch-tool { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 62px; padding: 6px 6px 5px;
+  border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; cursor: pointer; color: #334155; }
+.sch-tool.on { border-color: #16a34a; background: #dcfce7; color: #14532d; box-shadow: 0 0 0 2px #86efac inset; }
+.sch-tool-ic { font-size: 18px; line-height: 1; }
+.sch-tool-lbl { font-size: 11px; font-weight: 600; white-space: nowrap; }
+.sch-stage { padding: 0 16px; flex: 1 1 auto; min-height: 0; display: flex; justify-content: center; }
+.sch-stage svg { width: 100%; height: auto; max-height: 62vh; max-height: 62dvh; border-radius: 10px; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; display: block; }
+.sch-stage svg [data-idx] { cursor: grab; }
+.sch-hint { font-size: 12px; color: #64748b; margin: 6px 16px 0; }
+.sch-footer { flex-wrap: wrap; gap: 8px; }
+.sch-spacer { flex: 1 1 auto; }
+.ex-photo-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.ex-draw-btn { display: block; width: 100%; margin-bottom: 8px; font: inherit; font-weight: 700; border: 1.5px solid #16a34a; color: #166534; background: #f0fdf4; text-align: center; }
+@media (max-width: 600px) {
+  #schema-editor-root .sch-overlay { padding: 0; align-items: stretch; }
+  .sch-box { padding: 12px 0 10px; max-width: none; border-radius: 0; height: 100vh; height: 100dvh; max-height: none; }
+  .sch-box .modal-head { padding: 0 12px; }
+  .sch-bar, .sch-tools { padding-left: 8px; padding-right: 8px; }
+  .sch-stage { padding: 0 4px; align-items: center; }
+  .sch-stage svg { max-height: none; border-radius: 6px; }
+  .sch-hint { margin: 6px 10px 0; }
+  .sch-footer { padding: 0 10px; }
+  .sch-tool { min-width: 54px; padding: 5px 4px; }
+  .sch-tool-lbl { font-size: 10px; }
+  .sch-footer .btn { padding: 8px 10px; }
+}

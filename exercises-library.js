@@ -131,6 +131,7 @@
       variantes: String(data.variantes || '').trim(),
       materiel: String(data.materiel || '').trim(),
       photo: data.photo || null,
+      schema: data.schema || null, // v8.72.0 : dessin re-modifiable (schema-editor.js)
       tags: Array.isArray(data.tags) ? data.tags : [],
       createdAt: now,
       updatedAt: now,
@@ -497,9 +498,13 @@
             ${d.photo
               ? `<div class="ex-photo-preview">
                    <img src="${d.photo}" alt="Schéma de l'exercice">
-                   <button class="btn btn-ghost" type="button" data-ex-action="remove-photo">🗑 Retirer l'image</button>
+                   <div class="ex-photo-btns">
+                     ${window.SchemaEditor ? `<button class="btn btn-ghost" type="button" data-ex-action="draw-schema">✏️ ${d.schema ? 'Modifier le schéma' : 'Dessiner un schéma à la place'}</button>` : ''}
+                     <button class="btn btn-ghost" type="button" data-ex-action="remove-photo">🗑 Retirer l'image</button>
+                   </div>
                  </div>`
-              : `<label class="ex-photo-upload-btn">
+              : `${window.SchemaEditor ? `<button class="ex-photo-upload-btn ex-draw-btn" type="button" data-ex-action="draw-schema">✏️ Dessiner le schéma</button>` : ''}
+                 <label class="ex-photo-upload-btn">
                    📎 Choisir une image (depuis photos / tirée d'écran)
                    <input type="file" accept="image/*" data-ex-action="upload-photo" style="display:none">
                  </label>
@@ -761,6 +766,7 @@
           const b64 = canvas.toDataURL('image/jpeg', 0.85);
           if (!modal.draft) modal.draft = {};
           modal.draft.photo = b64;
+          modal.draft.schema = null; // une photo remplace le dessin
           render();
           toast('📸 Image ajoutée');
         };
@@ -769,8 +775,20 @@
       reader.readAsDataURL(file);
       return true;
     }
+    if (a === 'draw-schema') {
+      if (!window.SchemaEditor) return true;
+      if (!modal.draft) modal.draft = {};
+      window.SchemaEditor.open(modal.draft.schema || null, res => {
+        if (!modal || !modal.draft) return;
+        modal.draft.schema = res.schema;
+        modal.draft.photo = res.photo;
+        render();
+        toast('✏️ Schéma ajouté');
+      });
+      return true;
+    }
     if (a === 'remove-photo') {
-      if (modal.draft) modal.draft.photo = null;
+      if (modal.draft) { modal.draft.photo = null; modal.draft.schema = null; }
       render();
       return true;
     }

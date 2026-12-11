@@ -42,7 +42,13 @@
   function catLabel(cat) { return (window.CAT_LABELS?.[cat] || cat).toUpperCase(); }
   function principles() { return window.FFF_PRINCIPLES || []; }
   function validNum(n) { n = Number(n); return Number.isInteger(n) && n >= 1 && n <= 9 ? n : null; }
-  function safeImg(src) { return typeof src === 'string' && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(src) ? src : ''; }
+  function safeImg(src) {
+    if (typeof src !== 'string') return '';
+    if (/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(src)) return src;
+    // v8.72.0 : schémas dessinés (SVG encodé, sans guillemet double ni chevron)
+    if (/^data:image\/svg\+xml;charset=utf-8,[^"<>]*$/i.test(src)) return src;
+    return '';
+  }
   function shortDate(iso) {
     const d = new Date(iso + 'T00:00:00');
     return isNaN(d) ? iso : d.toLocaleDateString('fr-FR', { weekday:'short', day:'2-digit', month:'short' });

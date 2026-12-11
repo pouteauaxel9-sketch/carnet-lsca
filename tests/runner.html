@@ -49,6 +49,7 @@
 <!-- v8.50.0 : vrais modules chargés (pas de copie) -->
 <script src="../app-config.js"></script>
 <script src="../season-plan.js"></script>
+<script src="../schema-editor.js"></script>
 <script src="../pedago-book.js"></script>
 <script src="../groups-analysis.js"></script>
 <script src="../roster.js"></script>
@@ -1159,6 +1160,61 @@ describe('ImageStore — images des fiches dans IndexedDB', () => {
     const back = IS.inlineStorePure(ext.store, id => id === IS.hashId(IMG) ? IMG : undefined);
     expect(back.store).toEqual(store);
     expect(back.missing).toEqual([]);
+  });
+});
+
+// ── Suite 22 : éditeur de schémas (v8.72.0) ──
+describe('SchemaEditor — schémas d exercice', () => {
+  const SE = window.SchemaEditor;
+
+  it('normalize : terrain inconnu → libre, éléments invalides retirés, coordonnées bornées', () => {
+    const s = SE.normalize({ field: 'lune', items: [
+      { t: 'pA', x: 5000, y: -3, n: 2 }, { t: 'zzz', x: 1 }, null, { t: 'text', x: 10, y: 10, s: '' },
+      { t: 'pass', x1: 0, y1: 0, x2: 100, y2: 50, extra: 'x' } ] });
+    expect(s.field).toBe('libre');
+    expect(s.items.length).toBe(2);
+    expect(s.items[0]).toEqual({ t: 'pA', x: 1000, y: 0, n: 2 });
+    expect(s.items[1].extra).toBe(undefined);
+  });
+
+  it('nextNumber : premier numéro libre par équipe', () => {
+    const items = [{ t: 'pA', n: 1 }, { t: 'pA', n: 3 }, { t: 'pB', n: 1 }];
+    expect(SE.nextNumber(items, 'pA')).toBe(2);
+    expect(SE.nextNumber(items, 'pB')).toBe(2);
+  });
+
+  it('wavePath : part du départ et finit exactement à l arrivée', () => {
+    const d = SE.wavePath(100, 100, 400, 100);
+    expect(d.startsWith('M100.0 100.0')).toBe(true);
+    expect(d.endsWith('L400.0 100.0')).toBe(true);
+    expect(d.includes('Q')).toBe(true);
+  });
+
+  it('renderSvg échappe les textes ; toPhoto = SVG encodé sans guillemet ni chevron', () => {
+    const s = { field: 'demi', items: [{ t: 'text', x: 50, y: 50, s: '<b>"Zone" & 1' }, { t: 'dribble', x1: 10, y1: 10, x2: 300, y2: 200 }] };
+    const svg = SE.renderSvg(s);
+    expect(svg.includes('<b>')).toBe(false);
+    expect(svg).toContain('&lt;b&gt;&quot;Zone&quot; &amp; 1');
+    const photo = SE.toPhoto(s);
+    expect(photo.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
+    expect(/["<>]/.test(photo)).toBe(false);
+    expect(photo.length < 20000).toBe(true);
+  });
+
+  it('nearestItem : attrape le plus proche dans la tolérance (joueur ou flèche), sinon -1', () => {
+    const items = [{ t: 'pA', x: 100, y: 100 }, { t: 'pass', x1: 200, y1: 300, x2: 600, y2: 300 }, { t: 'cone', x: 130, y: 100 }];
+    expect(SE.nearestItem(items, { x: 120, y: 100 }, 40)).toBe(2);
+    expect(SE.nearestItem(items, { x: 400, y: 320 }, 40)).toBe(1);
+    expect(SE.nearestItem(items, { x: 800, y: 600 }, 40)).toBe(-1);
+  });
+
+  it('carnet PDF accepte un schéma dessiné comme image', () => {
+    const photo = SE.toPhoto({ field: 'libre', items: [{ t: 'cone', x: 100, y: 100 }] });
+    const html = window.PedagoBook.buildHtml({ cat: 'u13', season: '2026-2027', educator: '', transmission: '', sessions: [],
+      exercises: [{ ex: { id: 'e', title: 'Rondo', principes: [], photo }, count: 1 }], players: [],
+      agg: { rows: {}, sessionsCount: 0, sessionsWithPrinciple: 0 }, cycles: [],
+      stats: { sessions: 0, avgPresents: null, principesCovered: 0, exercises: 1, players: 0 } }, { sections: { exos: true } });
+    expect(html).toContain('src="data:image/svg+xml;charset=utf-8,');
   });
 });
 
