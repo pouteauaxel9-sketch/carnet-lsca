@@ -25,6 +25,7 @@
   const PRI = { 'prioritaire':'🟢', 'secondaire':'🟡', 'non-prioritaire':'⚪' };
   const SECTIONS = [
     { key:'principes', label:'Principes de jeu & cycles' },
+    { key:'joueurs',   label:'Principes par joueur (vus / manqués)' },
     { key:'journal',   label:'Journal des séances' },
     { key:'exos',      label:'Exercices utilisés' },
     { key:'effectif',  label:'Effectif (présences, jonglerie)' },
@@ -77,12 +78,56 @@
     return v.length ? Math.max(...v) : null;
   }
 
+  /* ── v8.67.0 : période (saison ou cycle) + principes par joueur ── */
+
+  // Ne garde que les séances de la catégorie dans [start, end] (bornes incluses).
+  function storeInPeriod(store, cat, start, end) {
+    const out = {};
+    Object.entries((store && store[cat]) || {}).forEach(([d, s]) => {
+      if ((!start || d >= start) && (!end || d <= end)) out[d] = s;
+    });
+    return { [cat]: out };
+  }
+
+  // Pure (testée). Pour chaque joueur : principe par principe, séances vues / séances
+  // de l'équipe (seules les séances avec principes ET appel comptent, cf. playerPrinciples).
+  // late = principes prioritaires travaillés ≥ 2 fois et vus à moins de 50 %.
+  function principleMatrix({ store, exLookup, cat, season, pids, labelOf, priorityNums }) {
+    const SP = window.SeasonPlanModule;
+    if (!SP?.playerPrinciples) return { worked: [], sessions: 0, players: [] };
+    const prio = new Set((priorityNums || []).map(Number));
+    const players = (pids || []).map(pid => {
+      const d = SP.playerPrinciples(store, exLookup, cat, season, pid);
+      const cells = {};
+      Object.values(d.rows).forEach(r => { if (r.team) cells[r.num] = { seen: r.seen, team: r.team }; });
+      const late = Object.entries(cells)
+        .filter(([n, c]) => prio.has(Number(n)) && c.team >= 2 && c.seen / c.team < 0.5)
+        .map(([n]) => Number(n)).sort((a, b) => a - b);
+      return { pid, label: labelOf ? labelOf(pid) : pid, sessions: d.sessions, attended: d.attended, cells, late };
+    }).sort((a, b) => a.label.localeCompare(b.label, 'fr'));
+    const worked = [...new Set(players.flatMap(p => Object.keys(p.cells).map(Number)))].sort((a, b) => a - b);
+    const sessions = players.reduce((m, p) => Math.max(m, p.sessions), 0);
+    return { worked, sessions, players };
+  }
+
+  // Périodes proposées : la saison + chaque cycle du plan (repéré par ses dates).
+  function periodsFor(cat, season) {
+    const plan = state().data?._seasonPlan?.[season]?.[cat] || {};
+    const cycles = (Array.isArray(plan.cycles) ? plan.cycles : [])
+      .filter(c => c && c.start && c.end)
+      .slice().sort((a, b) => a.start.localeCompare(b.start));
+    return [{ key: 'season', label: 'Saison entière' }]
+      .concat(cycles.map(c => ({ key: 'c:' + c.start + '|' + c.end, label: c.label || 'Cycle', start: c.start, end: c.end })));
+  }
+
   /* ── Collecte (toutes les données du carnet) ────────── */
 
-  function collect(cat, season) {
-    const { start, end } = seasonBounds(season);
+  function collect(cat, season, period) {
+    const sb = seasonBounds(season);
+    const start = period?.start || sb.start;
+    const end = period?.end || sb.end;
     const inSeason = d => !start || (d >= start && d <= end);
-    const store = loadSessions();
+    const store = storeInPeriod(loadSessions(), cat, start, end);
     const byDate = store[cat] || {};
     const lib = window.ExercisesLibrary;
     const exById = id => lib?.getById?.(id) || null;
@@ -141,6 +186,7 @@
     const agg = window.SeasonPlanModule?.aggregate?.(store, exById, cat, season) || { rows:{}, sessionsCount:0, sessionsWithPrinciple:0 };
     const plan = state().data?._seasonPlan?.[season]?.[cat] || {};
     const cycles = (Array.isArray(plan.cycles) ? plan.cycles : []).slice()
+      .filter(c => !period?.start || (c.start <= end && c.end >= start))
       .sort((a, b) => (a.start || '').localeCompare(b.start || ''))
       .map(c => ({
         ...c,
@@ -155,8 +201,15 @@
       ? Math.round(withPresents.reduce((sum, s) => sum + s.presents.length, 0) / withPresents.length)
       : null;
 
+    const matrix = principleMatrix({
+      store, exLookup: exById, cat, season, pids,
+      labelOf: pid => playerLabel(pid, cat),
+      priorityNums: principles().filter(p => p.priority?.[cat] === 'prioritaire').map(p => p.num),
+    });
+
     return {
-      cat, season,
+      cat, season, matrix,
+      period: period?.start ? { label: period.label || 'Cycle', start, end } : null,
       educator: window.EducatorModule?.getEducatorName?.() || '',
       transmission: plan.transmission || '',
       sessions, exercises, players, agg, cycles,
@@ -173,18 +226,22 @@
   /* ── HTML imprimable ────────────────────────────────── */
 
   function buildHtml(data, opts) {
-    opts = Object.assign({ sections:{ principes:true, journal:true, exos:true, effectif:true }, photos:true, logoUrl:'' }, opts || {});
+    opts = Object.assign({ sections:{ principes:true, joueurs:true, journal:true, exos:true, effectif:true }, photos:true, logoUrl:'' }, opts || {});
     const { cat, season, stats } = data;
     const S = opts.sections;
     const ps = principles();
     const edited = new Date().toLocaleDateString('fr-FR', { day:'2-digit', month:'long', year:'numeric' });
     const plabel = n => ps.find(p => p.num === n)?.label || '';
+    let secNo = 0;
+    const num = () => ++secNo + '. ';
+    const periodLbl = data.period ? `${h(data.period.label)} · ${h(shortDate(data.period.start))} → ${h(shortDate(data.period.end))}` : '';
 
     const cover = `
       <section class="pb-page pb-cover">
         ${opts.logoUrl ? `<img class="pb-logo" src="${h(opts.logoUrl)}" alt="">` : ''}
         <div class="pb-kicker">Carnet pédagogique</div>
         <h1>${h(catLabel(cat))} · Saison ${h(season)}</h1>
+        ${periodLbl ? `<div class="pb-period">${periodLbl}</div>` : ''}
         <div class="pb-sub">${data.educator ? 'Éducateur : ' + h(data.educator) + ' · ' : ''}Édité le ${h(edited)}</div>
         <div class="pb-stats">
           <div><strong>${stats.sessions}</strong><span>Séances</span></div>
@@ -210,7 +267,7 @@
       const heat = n => !n ? '' : n === 1 ? 'h1' : n === 2 ? 'h2' : 'h3';
       principesHtml = `
         <section class="pb-page">
-          <h2 class="pb-h2">1. Principes de jeu FFF</h2>
+          <h2 class="pb-h2">${num()}Principes de jeu FFF</h2>
           <p class="pb-muted">Nombre de séances où chaque principe a été travaillé (principes cochés dans la fiche pré-séance, principes des exercices importés, objectifs Mode Terrain). Priorité FFF ${h(catLabel(cat))} : 🟢 prioritaire · 🟡 secondaire · ⚪ non prioritaire.</p>
           <table class="pb-table pb-heat">
             <thead><tr><th class="l">Principe</th><th></th>${months.map(m => `<th>${MONTH_LBL[m]}</th>`).join('')}<th>Total</th></tr></thead>
@@ -245,11 +302,46 @@
         </section>`;
     }
 
+    let joueursHtml = '';
+    const M = data.matrix;
+    if (S.joueurs && M) {
+      const cell = c => {
+        if (!c) return '<td class="pm-none">·</td>';
+        const r = c.seen / c.team;
+        const cls = r >= 0.75 ? 'pm-ok' : r >= 0.5 ? 'pm-mid' : 'pm-low';
+        return `<td class="${cls}">${c.seen}/${c.team}</td>`;
+      };
+      const shown = M.players.filter(p => p.attended > 0);
+      const never = M.players.filter(p => !p.attended);
+      const lates = shown.filter(p => p.late.length);
+      joueursHtml = `
+        <section class="pb-page">
+          <h2 class="pb-h2">${num()}Principes par joueur</h2>
+          ${M.worked.length ? `
+          <p class="pb-muted">Pour chaque principe : séances où le joueur était présent / séances où l'équipe l'a travaillé (${M.sessions} séance(s) avec principes et appel). Vert ≥ 75 %, orange ≥ 50 %, rouge en dessous.</p>
+          ${lates.length ? `<div class="pm-late"><b>⚠ À rattraper (principes prioritaires vus moins d'une fois sur deux)</b>
+            <ul>${lates.map(p => `<li>${h(p.label)} : ${p.late.map(n => `<span class="pb-num" title="${h(plabel(n))}">#${n}</span> (${p.cells[n].seen}/${p.cells[n].team})`).join(', ')}</li>`).join('')}</ul></div>` : ''}
+          <table class="pb-table pm-table">
+            <thead><tr><th class="l">Joueur</th><th>Prés.</th>${M.worked.map(n => `<th title="${h(plabel(n))}">#${n}</th>`).join('')}</tr></thead>
+            <tbody>
+              ${shown.map(p => `<tr>
+                <td class="l nowrap">${h(p.label)}</td>
+                <td>${p.sessions ? p.attended + '/' + p.sessions : '—'}</td>
+                ${M.worked.map(n => cell(p.cells[n])).join('')}
+              </tr>`).join('')}
+            </tbody>
+          </table>
+          ${never.length ? `<p class="pb-muted">Jamais présents sur la période (${never.length}) : ${never.map(p => h(p.label)).join(', ')}.</p>` : ''}
+          <p class="pb-muted">${M.worked.map(n => `<b>#${n}</b> ${h(plabel(n))}`).join(' · ')}</p>`
+          : '<p class="pb-muted">Aucune séance avec des principes renseignés et un appel des présents sur la période.</p>'}
+        </section>`;
+    }
+
     let journalHtml = '';
     if (S.journal) {
       journalHtml = `
         <section class="pb-page">
-          <h2 class="pb-h2">2. Journal des séances (${data.sessions.length})</h2>
+          <h2 class="pb-h2">${num()}Journal des séances (${data.sessions.length})</h2>
           ${data.sessions.length ? `
           <table class="pb-table pb-journal">
             <thead><tr><th class="l">Date</th><th>Prés.</th><th class="l">Principes</th><th class="l">Exercices</th><th class="l">Objectif · Bilan</th></tr></thead>
@@ -277,7 +369,7 @@
     if (S.exos) {
       exosHtml = `
         <section class="pb-page">
-          <h2 class="pb-h2">3. Exercices utilisés (${data.exercises.length})</h2>
+          <h2 class="pb-h2">${num()}Exercices utilisés (${data.exercises.length})</h2>
           ${data.exercises.length ? `<div class="pb-exos">
             ${data.exercises.map(({ ex, count }) => {
               const img = opts.photos ? safeImg(ex.photo) : '';
@@ -301,7 +393,7 @@
       const total = data.sessions.filter(s => s.presents.length).length;
       effectifHtml = `
         <section class="pb-page">
-          <h2 class="pb-h2">4. Effectif (${data.players.length})</h2>
+          <h2 class="pb-h2">${num()}Effectif (${data.players.length})</h2>
           <table class="pb-table">
             <thead><tr><th class="l">Joueur</th><th class="l">Équipe</th><th>Présences</th><th>Jonglerie début → fin</th><th>Record</th></tr></thead>
             <tbody>
@@ -325,9 +417,9 @@
     }
 
     return `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8">
-<title>Carnet pédagogique ${h(catLabel(cat))} ${h(season)}</title>
+<title>Carnet pédagogique ${h(catLabel(cat))} ${h(season)}${data.period ? ' · ' + h(data.period.label) : ''}</title>
 <style>${buildCss()}</style></head><body>
-${cover}${principesHtml}${journalHtml}${exosHtml}${effectifHtml}
+${cover}${principesHtml}${joueursHtml}${journalHtml}${exosHtml}${effectifHtml}
 <script>window.addEventListener('load', () => setTimeout(() => window.print(), 500));<\/script>
 </body></html>`;
   }
@@ -372,6 +464,14 @@ ${cover}${principesHtml}${journalHtml}${exosHtml}${effectifHtml}
       .pb-note { color: #64748b; font-size: 8.5pt; white-space: pre-wrap; }
       .pb-num { display: inline-block; font-weight: 700; color: #185fa5; }
       .pb-journal td { font-size: 8.5pt; }
+      .pb-period { display: inline-block; margin: 2mm 0 1mm; padding: 1mm 4mm; border-radius: 3mm; background: #e0f2fe; color: #075985; font-weight: 700; }
+      .pm-table td, .pm-table th { font-size: 8pt; padding: 1mm 1.2mm; }
+      .pm-table td.pm-ok { background: #dcfce7; color: #166534; }
+      .pm-table td.pm-mid { background: #fef3c7; color: #92400e; }
+      .pm-table td.pm-low { background: #fee2e2; color: #b91c1c; font-weight: 700; }
+      .pm-table td.pm-none { color: #cbd5e1; }
+      .pm-late { border-left: 3px solid #f59e0b; background: #fffbeb; padding: 2mm 4mm; margin: 2mm 0 4mm; font-size: 9pt; }
+      .pm-late ul { margin: 1mm 0 0 5mm; }
       .pb-exos { columns: 2; column-gap: 5mm; }
       .pb-exo { break-inside: avoid; page-break-inside: avoid; border: 1px solid #e2e8f0; border-radius: 2mm; padding: 3mm; margin-bottom: 4mm; display: inline-block; width: 100%; }
       .pb-exo-head { display: flex; justify-content: space-between; gap: 2mm; margin-bottom: 1mm; }
@@ -398,8 +498,9 @@ ${cover}${principesHtml}${journalHtml}${exosHtml}${effectifHtml}
   function open(cat) {
     modal = {
       cat: cat || state().cat || 'u13',
-      sections: { principes:true, journal:true, exos:true, effectif:true },
+      sections: { principes:true, joueurs:true, journal:true, exos:true, effectif:true },
       photos: true,
+      period: 'season',
     };
     render();
   }
@@ -415,9 +516,16 @@ ${cover}${principesHtml}${journalHtml}${exosHtml}${effectifHtml}
     el.innerHTML = modal ? renderModal() : '';
   }
 
+  function currentPeriod(season) {
+    const list = periodsFor(modal.cat, season);
+    return list.find(p => p.key === modal.period) || list[0];
+  }
+
   function renderModal() {
     const season = state().season || '';
-    const data = collect(modal.cat, season);
+    const periods = periodsFor(modal.cat, season);
+    const period = currentPeriod(season);
+    const data = collect(modal.cat, season, period);
     const transmission = planNode(modal.cat, season, false)?.transmission || '';
     const CATS = window.CATS || ['u13'];
     return `
@@ -435,6 +543,15 @@ ${cover}${principesHtml}${journalHtml}${exosHtml}${effectifHtml}
               ${CATS.map(c => `<button class="ex-cat-chip ${modal.cat === c ? 'on' : ''}" type="button"
                   data-book-action="set-cat" data-cat="${h(c)}">${h(window.CAT_LABELS?.[c] || c.toUpperCase())}</button>`).join('')}
             </div>
+            ${periods.length > 1 ? `
+              <div class="ex-form-row ex-form-row-full" style="margin-bottom:10px">
+                <label>Période</label>
+                <div class="ex-cat-filter">
+                  ${periods.map(p => `<button class="ex-cat-chip ${period.key === p.key ? 'on' : ''}" type="button"
+                      data-book-action="set-period" data-key="${h(p.key)}"
+                      title="${p.start ? h(shortDate(p.start) + ' → ' + shortDate(p.end)) : 'Toute la saison'}">${h(p.label)}</button>`).join('')}
+                </div>
+              </div>` : ''}
             <p class="pb-modal-sum">
               ${data.stats.sessions} séances · ${data.stats.principesCovered}/9 principes · ${data.stats.exercises} exercices · ${data.stats.players} joueurs
             </p>
@@ -465,7 +582,7 @@ ${cover}${principesHtml}${journalHtml}${exosHtml}${effectifHtml}
 
   function generate() {
     const season = state().season || '';
-    const data = collect(modal.cat, season);
+    const data = collect(modal.cat, season, currentPeriod(season));
     const html = buildHtml(data, {
       sections: modal.sections,
       photos: modal.photos,
@@ -486,7 +603,8 @@ ${cover}${principesHtml}${journalHtml}${exosHtml}${effectifHtml}
       if (event && event.target === el) { close(); return true; }
       return false;
     }
-    if (a === 'set-cat') { modal.cat = el.dataset.cat; render(); return true; }
+    if (a === 'set-cat') { modal.cat = el.dataset.cat; modal.period = 'season'; render(); return true; }
+    if (a === 'set-period') { modal.period = el.dataset.key || 'season'; render(); return true; }
     if (a === 'toggle-section') { modal.sections[el.dataset.key] = !!el.checked; return true; }
     if (a === 'toggle-photos') { modal.photos = !!el.checked; return true; }
     if (a === 'set-transmission') {
@@ -502,7 +620,7 @@ ${cover}${principesHtml}${journalHtml}${exosHtml}${effectifHtml}
     return false;
   }
 
-  window.PedagoBook = { open, close, handleAction, collect, buildHtml };
+  window.PedagoBook = { open, close, handleAction, collect, buildHtml, principleMatrix, storeInPeriod };
 
   // Clics : boutons seulement (les champs passent par input/change → pas de preventDefault parasite)
   document.addEventListener('click', e => {

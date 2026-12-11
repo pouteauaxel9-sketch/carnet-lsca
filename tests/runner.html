@@ -963,6 +963,50 @@ describe('Fiche pré-séance — présents par défaut et alertes principes', ()
   });
 });
 
+// ── Suite 17 : Carnet — période + principes par joueur (v8.67.0) ──
+describe('Carnet pédagogique — période et principes par joueur', () => {
+  const PB = window.PedagoBook;
+  const store = { u13: {
+    '2026-09-10': { presentPids: ['Leo', 'Tom'], preparation: { selectedPrincipleNums: [5] } },
+    '2026-09-17': { presentPids: ['Leo'], preparation: { selectedPrincipleNums: [5, 8] } },
+    '2026-09-24': { presentPids: ['Leo'], preparation: { selectedPrincipleNums: [5] } },
+    '2026-10-20': { presentPids: ['Tom'], preparation: { selectedPrincipleNums: [1] } },
+    '2026-10-27': { preparation: { selectedPrincipleNums: [9] } }, // pas d'appel → ignorée
+  } };
+
+  it('storeInPeriod garde uniquement les dates de la période (bornes incluses)', () => {
+    const s = PB.storeInPeriod(store, 'u13', '2026-09-17', '2026-10-20');
+    expect(Object.keys(s.u13).sort()).toEqual(['2026-09-17', '2026-09-24', '2026-10-20']);
+  });
+
+  it('principleMatrix : vus / équipe par joueur, prioritaires à rattraper', () => {
+    const m = PB.principleMatrix({ store, exLookup: () => null, cat: 'u13', season: '2026-2027',
+      pids: ['Tom', 'Leo'], labelOf: p => p.toUpperCase(), priorityNums: [5, 8] });
+    expect(m.worked).toEqual([1, 5, 8]);
+    expect(m.sessions).toBe(4);
+    expect(m.players.map(p => p.label)).toEqual(['LEO', 'TOM']);
+    const tom = m.players[1];
+    expect(tom.cells[5]).toEqual({ seen: 1, team: 3 });
+    expect(tom.late).toEqual([5]);
+    expect(m.players[0].late).toEqual([]);
+  });
+
+  it('section Principes par joueur : échappée, absente si décochée', () => {
+    const data = { cat: 'u13', season: '2026-2027', educator: '', transmission: '', sessions: [], exercises: [], players: [],
+      agg: { rows: {}, sessionsCount: 0, sessionsWithPrinciple: 0 }, cycles: [],
+      stats: { sessions: 0, avgPresents: null, principesCovered: 0, exercises: 0, players: 0 },
+      period: { label: 'Cycle <b>1</b>', start: '2026-09-01', end: '2026-10-15' },
+      matrix: { worked: [5], sessions: 3, players: [{ pid: 'x', label: "D'ARC <i>", sessions: 3, attended: 1, cells: { 5: { seen: 1, team: 3 } }, late: [5] }] } };
+    const html = PB.buildHtml(data, {});
+    expect(html).toContain('Principes par joueur');
+    expect(html).toContain('D&#39;ARC &lt;i&gt;');
+    expect(html).toContain('Cycle &lt;b&gt;1&lt;/b&gt;');
+    expect(html).toContain('pm-low');
+    const off = PB.buildHtml(data, { sections: { principes: true, joueurs: false, journal: false, exos: false, effectif: false } });
+    expect(off.includes('Principes par joueur')).toBe(false);
+  });
+});
+
 // Auto-run au chargement pour voir le résultat tout de suite
 runAll();
 </script>
