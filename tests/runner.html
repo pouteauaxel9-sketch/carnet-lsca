@@ -1051,6 +1051,55 @@ describe('Plan de saison — niveaux d acquisition', () => {
   });
 });
 
+// ── Suite 19 : synchro joueur par joueur (v8.69.0) ──
+describe('SyncModule.mergeKeyed — fusion joueurs / exos / plan unité par unité', () => {
+  const SM = window.SyncModule;
+
+  it('splitUnits / joinUnits : aller-retour sans perte (objets, tableaux avec id/name, scalaires, vides)', () => {
+    const o = { u13: { Leo: { a: 1 }, Tom: { b: 2 } }, _exercises: [{ id: 'e1', t: 1 }, { id: 'e2' }],
+      u7: [{ name: 'Paul' }, { name: 'Nahel' }], misc: [1, 2], empty: {}, v: 3 };
+    const u = SM.splitUnits(o);
+    expect(u.has('u13|Leo')).toBe(true);
+    expect(u.has('_exercises|#id:e2')).toBe(true);
+    expect(u.has('u7|#name:Paul')).toBe(true);
+    expect(u.has('misc')).toBe(true);
+    expect(SM.joinUnits([...u.entries()])).toEqual(o);
+  });
+
+  it('deux appareils modifient deux joueurs différents → les deux modifs sont gardées', () => {
+    const base = { u13: { Leo: { note: 1 }, Tom: { note: 1 } } };
+    const local = { u13: { Leo: { note: 5 }, Tom: { note: 1 } } };
+    const remote = { u13: { Leo: { note: 1 }, Tom: { note: 9 } } };
+    const r = SM.mergeKeyed(local, remote, { 'u13|Leo': { mt: 200 } }, { 'u13|Tom': { mt: 300 } });
+    expect(r.value.u13.Leo.note).toBe(5);
+    expect(r.value.u13.Tom.note).toBe(9);
+    expect(r.localChanged).toBe(true);
+    expect(r.remoteChanged).toBe(true);
+    expect(base.u13.Leo.note).toBe(1);
+  });
+
+  it('même joueur modifié des deux côtés → le plus récent gagne ; suppression horodatée respectée', () => {
+    const r = SM.mergeKeyed({ u13: { Leo: { n: 'local' } } }, { u13: { Leo: { n: 'remote' }, Max: {} } },
+      { 'u13|Leo': { mt: 500 }, 'u13|Max': { mt: 400, del: true } }, { 'u13|Leo': { mt: 100 }, 'u13|Max': { mt: 50 } });
+    expect(r.value.u13.Leo.n).toBe('local');
+    expect(r.value.u13.Max).toBe(undefined);
+  });
+
+  it('exo ajouté sur chaque appareil → bibliothèque fusionnée ; donnée d un seul côté sans date gardée', () => {
+    const r = SM.mergeKeyed({ _exercises: [{ id: 'a' }], _seasonPlan: { '2026-2027': { x: 1 } } },
+      { _exercises: [{ id: 'b' }], u11: { Zoe: {} } }, {}, {});
+    expect(r.value._exercises.map(e => e.id)).toEqual(['a', 'b']);
+    expect(r.value._seasonPlan['2026-2027'].x).toBe(1);
+    expect(r.value.u11.Zoe).toEqual({});
+  });
+
+  it('sans date des deux côtés et valeurs différentes → le distant l emporte (comportement historique)', () => {
+    const r = SM.mergeKeyed({ u13: { Leo: { n: 1 } } }, { u13: { Leo: { n: 2 } } }, {}, {});
+    expect(r.value.u13.Leo.n).toBe(2);
+    expect(r.remoteChanged).toBe(false);
+  });
+});
+
 // Auto-run au chargement pour voir le résultat tout de suite
 runAll();
 </script>

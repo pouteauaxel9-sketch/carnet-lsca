@@ -20,6 +20,12 @@
  *     envoyées (« dirty »), le pull ne les écrase plus.
  *   - Pull et push sérialisés (jamais en même temps).
  *
+ * v8.69.0 — Même principe pour les autres clés (joueurs, exos, plan de saison,
+ *   effectif, semaine, URLs FFF) : chaque clé est découpée en « unités »
+ *   (un joueur, un exo, une saison du plan…), horodatées à l'écriture
+ *   (meta.units[clé][unité]) et fusionnées une par une. Deux appareils qui
+ *   modifient des joueurs différents ne s'écrasent plus.
+ *
  * Expose : window.SyncModule.{ configure, isConfigured, getConfig, testConnection,
  *          pullNow, pushNow, getStatus, forgetConfig, mergeSessionStores }
  */
@@ -34,6 +40,7 @@
   const LIVE_KEY  = 'cfb6_live_sessions_v1';
   const META_KEY  = 'cfb6_sync_meta_v1';        // { sessions:{ 'cat|date':{mt,del?} }, dirty:{ key: ts } }
   const BLOB_META = '_sessionsMeta';            // champ du blob distant portant meta.sessions
+  const BLOB_UNITS = '_unitsMeta';              // v8.69.0 : champ du blob portant meta.units
 
   // Clés localStorage à synchroniser (données app, pas les préférences per-device)
   // 'cfb6_feeds' retiré en v7.7.2 : la carte Classements lit maintenant
@@ -187,8 +194,9 @@
       const m = JSON.parse(localStorage.getItem(META_KEY) || '{}') || {};
       if (!m.sessions || typeof m.sessions !== 'object') m.sessions = {};
       if (!m.dirty || typeof m.dirty !== 'object') m.dirty = {};
+      if (!m.units || typeof m.units !== 'object') m.units = {};
       return m;
-    } catch { return { sessions: {}, dirty: {} }; }
+    } catch { return { sessions: {}, dirty: {}, units: {} }; }
   }
   function saveMeta(m) {
     try { nativeSet(META_KEY, JSON.stringify(m)); } catch (e) { console.warn('[sync] meta :', e); }
@@ -229,6 +237,121 @@
     const meta = loadMeta();
     meta.dirty[key] = Date.now();
     saveMeta(meta);
+  }
+
+  /* ── v8.69.0 : fusion par unité (joueur, exo, saison du plan…) ── */
+
+  const SEP = '|';
+  const isPlainObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  // Identifiant d'un élément de tableau : id, sinon name ; null si absent.
+  function itemId(it) {
+    if (!isPlainObj(it)) return null;
+    if (it.id != null && it.id !== '') return 'id:' + it.id;
+    if (typeof it.name === 'string' && it.name) return 'name:' + it.name;
+    return null;
+  }
+
+  // Pure (testée). Découpe un objet de clé (ex. state.data) en unités ordonnées :
+  //   'k|sub'  → valeur obj[k][sub] (k objet)
+  //   'k|#id'  → élément de tableau identifié (k tableau dont tous les éléments ont un id/name unique)
+  //   'k'      → valeur entière (scalaire, objet vide, tableau sans identifiants)
+  function splitUnits(obj) {
+    const units = new Map();
+    if (!isPlainObj(obj)) return units;
+    Object.keys(obj).forEach(k => {
+      const v = obj[k];
+      if (isPlainObj(v) && Object.keys(v).length) {
+        Object.keys(v).forEach(sub => units.set(k + SEP + sub, v[sub]));
+      } else if (Array.isArray(v) && v.length) {
+        const ids = v.map(itemId);
+        if (ids.every(Boolean) && new Set(ids).size === ids.length) {
+          v.forEach((it, i) => units.set(k + SEP + '#' + ids[i], it));
+        } else units.set(k, v);
+      } else units.set(k, v);
+    });
+    return units;
+  }
+
+  // Inverse de splitUnits (ordre des unités conservé).
+  function joinUnits(entries) {
+    const out = {};
+    entries.forEach(([u, val]) => {
+      const i = u.indexOf(SEP);
+      if (i < 0) {
+        if (out[u] === undefined) out[u] = val;
+        else if (Array.isArray(out[u]) && Array.isArray(val)) out[u] = val.concat(out[u]);
+        return;
+      }
+      const k = u.slice(0, i), sub = u.slice(i + 1);
+      if (sub.startsWith('#')) {
+        if (!Array.isArray(out[k])) out[k] = Array.isArray(out[k]) ? out[k] : [];
+        out[k].push(val);
+      } else {
+        if (!isPlainObj(out[k])) out[k] = {};
+        out[k][sub] = val;
+      }
+    });
+    return out;
+  }
+
+  // Pure (testée). Même règle que mergeSessionStores, unité par unité.
+  function mergeKeyed(local, remote, lMeta, rMeta) {
+    lMeta = lMeta || {}; rMeta = rMeta || {};
+    const L = splitUnits(local), R = splitUnits(remote);
+    const seen = new Set(L.keys());
+    const order = [...L.keys()];
+    const add = u => { if (!seen.has(u)) { seen.add(u); order.push(u); } };
+    R.forEach((_, u) => add(u));
+    Object.keys(lMeta).forEach(add);
+    Object.keys(rMeta).forEach(add);
+    const entries = [], meta = {};
+    let localChanged = false, remoteChanged = false;
+    const same = (a, b) => a === b || (a !== undefined && b !== undefined && JSON.stringify(a) === JSON.stringify(b));
+    order.forEach(u => {
+      const l = L.get(u), r = R.get(u);
+      const lm = lMeta[u] || null, rm = rMeta[u] || null;
+      const lt = (lm && lm.mt) || 0, rt = (rm && rm.mt) || 0;
+      let pick;
+      if (lt > rt) pick = 'l';
+      else if (rt > lt) pick = 'r';
+      else if (l !== undefined && r === undefined) pick = (rm && rm.del) ? 'r' : 'l';
+      else if (r !== undefined && l === undefined) pick = (lm && lm.del) ? 'l' : 'r';
+      else pick = 'r';
+      const m = pick === 'l' ? lm : rm;
+      const val = (m && m.del) ? undefined : (pick === 'l' ? l : r);
+      if (m) meta[u] = m;
+      if (val !== undefined) entries.push([u, val]);
+      if (!same(val, l)) localChanged = true;
+      if (!same(val, r)) remoteChanged = true;
+    });
+    return { value: joinUnits(entries), meta, localChanged, remoteChanged };
+  }
+
+  function unitStrings(raw) {
+    let o;
+    try { o = JSON.parse(raw || '{}'); } catch { return null; }
+    if (!isPlainObj(o)) return null;
+    const strs = new Map();
+    splitUnits(o).forEach((v, u) => strs.set(u, JSON.stringify(v)));
+    return strs;
+  }
+
+  // Appelé par le hook setItem AVANT l'écriture : horodate les unités qui changent.
+  const unitCache = {};
+  function stampUnitsWrite(key, oldRaw, newRaw) {
+    const c = unitCache[key];
+    const oldStrs = c && c.raw === oldRaw ? c.strs : unitStrings(oldRaw);
+    const newStrs = unitStrings(newRaw);
+    if (!newStrs) return;
+    unitCache[key] = { raw: newRaw, strs: newStrs };
+    if (!oldStrs) return;
+    const meta = loadMeta();
+    const km = meta.units[key] || (meta.units[key] = {});
+    const now = Date.now();
+    let changed = false;
+    newStrs.forEach((s, u) => { if (oldStrs.get(u) !== s) { km[u] = { mt: now }; changed = true; } });
+    oldStrs.forEach((_, u) => { if (!newStrs.has(u)) { km[u] = { mt: now, del: true }; changed = true; } });
+    if (changed) saveMeta(meta);
   }
 
   // Pure (testée) : fusionne deux stores de séances { cat: { date: séance } }.
@@ -286,6 +409,7 @@
       applyingRemote = true;
       try { localStorage.setItem(k, v); } finally { applyingRemote = false; }
       if (k === LIVE_KEY) liveCache = { raw: v, strs: sessionStrings(v) };
+      else unitCache[k] = { raw: v, strs: unitStrings(v) };
       changed = true;
     };
     const isNewFormat = SYNC_KEYS.some(k => k in remoteBlob);
@@ -307,6 +431,24 @@
         const r = mergeSessionStores(localStore, remoteBlob[k], meta.sessions, remoteBlob[BLOB_META] || {});
         meta.sessions = Object.assign({}, meta.sessions, r.meta);
         if (r.localChanged) write(LIVE_KEY, JSON.stringify(r.store));
+        if (r.remoteChanged) needPush = true;
+        return;
+      }
+      // v8.69.0 : fusion unité par unité quand les deux côtés sont des objets
+      let remoteObj = remoteBlob[k];
+      if (typeof remoteObj === 'string') { try { remoteObj = JSON.parse(remoteObj); } catch {} }
+      let localObj = null;
+      try { localObj = JSON.parse(localStorage.getItem(k) || 'null'); } catch {}
+      // Modifs locales d'avant v8.69 (non horodatées) pas encore envoyées : on garde le local
+      const hasStamps = Object.keys(meta.units[k] || {}).length > 0;
+      if (meta.dirty[k] && !hasStamps) { needPush = true; return; }
+      if (isPlainObj(remoteObj) && (isPlainObj(localObj) || localObj == null)) {
+        const r = mergeKeyed(localObj || {}, remoteObj, meta.units[k], (remoteBlob[BLOB_UNITS] || {})[k]);
+        meta.units[k] = Object.assign({}, meta.units[k], r.meta);
+        if (r.localChanged || localObj == null) {
+          const str = JSON.stringify(r.value);
+          if (str !== (localStorage.getItem(k) || '')) write(k, str);
+        }
         if (r.remoteChanged) needPush = true;
         return;
       }
@@ -398,7 +540,9 @@
       data = collectAllData();
       if (!Object.keys(data).length) return { ok: false, reason: 'no-data' };
       const startedAt = Date.now();
-      data[BLOB_META] = loadMeta().sessions;
+      const pm = loadMeta();
+      data[BLOB_META] = pm.sessions;
+      data[BLOB_UNITS] = pm.units;
 
       // Upsert : PATCH d'abord, si aucune ligne modifiée → POST
       const body = { id: ROW_ID, data, device_hint: deviceHint(), updated_at: new Date().toISOString() };
@@ -547,7 +691,7 @@
     testConnection, pullNow, pushNow, schedulePush,
     bootstrap, getStatus, updateStatusUI,
     SYNC_KEYS, collectAllData, applyRemoteData,
-    mergeSessionStores,
+    mergeSessionStores, mergeKeyed, splitUnits, joinUnits,
   };
 
   /* ── Auto-hook sur localStorage.setItem ─────────────────
@@ -563,6 +707,7 @@
     if (watched && !applyingRemote) {
       try {
         if (key === LIVE_KEY) stampLiveWrite(window.localStorage.getItem(LIVE_KEY), value);
+        else stampUnitsWrite(key, window.localStorage.getItem(key), value);
         markDirty(key);
       } catch (e) { console.warn('[sync] horodatage :', e); }
     }
