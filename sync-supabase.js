@@ -401,6 +401,16 @@
     return { store: out, meta, localChanged, remoteChanged };
   }
 
+  // v8.71.0 : les images des fiches vivent dans IndexedDB (image-store.js).
+  // Le blob distant garde les images en ligne (compatibilité) : on les sort
+  // avant fusion, on les remet avant envoi.
+  async function externalizeRemote(blob) {
+    if (blob && window.ImageStore && blob[LIVE_KEY] && typeof blob[LIVE_KEY] === 'object') {
+      blob[LIVE_KEY] = await window.ImageStore.externalizeStore(blob[LIVE_KEY]);
+    }
+    return blob;
+  }
+
   // Intègre un blob distant dans le local. Renvoie { changed, needPush }.
   function mergeRemoteIntoLocal(remoteBlob) {
     const meta = loadMeta();
@@ -531,7 +541,7 @@
       if (remoteAt && remoteAt !== last.remoteUpdatedAt) {
         const rows = await apiGet(`${TABLE}?id=eq.${ROW_ID}&select=data,updated_at`);
         if (rows[0]?.data) {
-          const res = mergeRemoteIntoLocal(rows[0].data);
+          const res = mergeRemoteIntoLocal(await externalizeRemote(rows[0].data));
           if (res.changed) refreshAppAfterMerge();
         }
         saveLast({ remoteUpdatedAt: remoteAt });
@@ -539,6 +549,7 @@
 
       data = collectAllData();
       if (!Object.keys(data).length) return { ok: false, reason: 'no-data' };
+      if (window.ImageStore && data[LIVE_KEY]) data[LIVE_KEY] = await window.ImageStore.inlineStore(data[LIVE_KEY]);
       const startedAt = Date.now();
       const pm = loadMeta();
       data[BLOB_META] = pm.sessions;
@@ -617,7 +628,7 @@
     const pull = await pullNow();
     if (pull.ok && pull.remote?.data) {
       // v8.61.0 : fusion (séances date par date, clés « dirty » protégées)
-      const res = mergeRemoteIntoLocal(pull.remote.data);
+      const res = mergeRemoteIntoLocal(await externalizeRemote(pull.remote.data));
       if (res.changed) refreshAppAfterMerge();
       if (res.needPush) schedulePush();
     }

@@ -155,14 +155,36 @@
   function getSnapshot(id) { return tx('readonly', (s, set) => reqP(s.get(id)).then(set)); }
   function deleteSnapshots(ids) { return tx('readwrite', s => { ids.forEach(id => s.delete(id)); }); }
 
+  // v8.71.0 : remet les images des fiches (IndexedDB) dans les séances → copie autonome
+  async function withImages(keys) {
+    const L = 'cfb6_live_sessions_v1';
+    if (!window.ImageStore || keys[L] == null) return keys;
+    const asStr = typeof keys[L] === 'string';
+    const obj = asStr ? parseMaybe(keys[L]) : keys[L];
+    if (!obj || typeof obj !== 'object') return keys;
+    const full = await window.ImageStore.inlineStore(obj);
+    return Object.assign({}, keys, { [L]: asStr ? JSON.stringify(full) : full });
+  }
+  async function withoutImages(keys) {
+    const L = 'cfb6_live_sessions_v1';
+    if (!window.ImageStore || keys[L] == null) return keys;
+    const asStr = typeof keys[L] === 'string';
+    const obj = asStr ? parseMaybe(keys[L]) : keys[L];
+    if (!obj || typeof obj !== 'object') return keys;
+    const light = await window.ImageStore.externalizeStore(obj);
+    return Object.assign({}, keys, { [L]: asStr ? JSON.stringify(light) : light });
+  }
+
   async function saveSnapshot(kind, label) {
-    const raw = collectRaw();
+    const plain = collectRaw();
+    const raw = await withImages(plain);
     const str = JSON.stringify(raw);
     const now = new Date().toISOString();
     const snap = {
       id: kind + '_' + now,
       at: now, kind, label: label || '',
-      sig: signature(str), size: str.length,
+      // signature sur les données locales (sans images) : comparée à maybeAutoSnapshot
+      sig: signature(JSON.stringify(plain)), size: str.length,
       summary: summarize(raw),
       raw,
     };
@@ -203,8 +225,8 @@
   }
   function fileName(at) { return 'carnet-foot-complet-' + String(at || new Date().toISOString()).slice(0, 10) + '.json'; }
 
-  function exportFull() {
-    const payload = buildPayload();
+  async function exportFull() {
+    const payload = buildPayload(await withImages(collectKeys()));
     download(payload, fileName(payload.exportedAt));
     try { localStorage.setItem(LAST_EXPORT_KEY, new Date().toISOString()); } catch {}
     window.updateBackupBanner?.();
@@ -223,6 +245,7 @@
       if (!confirm('Impossible de faire la copie de sécurité. Restaurer quand même ?')) return false;
     }
     window.__BACKUP_NO_AUTO = true;
+    try { keys = await withoutImages(keys); } catch (e) { console.warn('[backup] images', e); }
     KEYS.forEach(k => {
       if (keys[k] === undefined) return;
       localStorage.setItem(k, typeof keys[k] === 'string' ? keys[k] : JSON.stringify(keys[k]));

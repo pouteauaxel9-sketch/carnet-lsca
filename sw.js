@@ -22,7 +22,7 @@
  *  - APIs externes : network-only
  */
 
-const CACHE_VERSION = 'v8.70.0-audit-iphone';
+const CACHE_VERSION = 'v8.71.0-images-indexeddb';
 const STATIC_CACHE  = 'cfb-static-'  + CACHE_VERSION;
 const RUNTIME_CACHE = 'cfb-runtime-' + CACHE_VERSION;
 
@@ -52,6 +52,7 @@ const STATIC_ASSETS = [
   './live-training.js',
   './sessions-history.js',
   './season-transition.js',
+  './image-store.js',
   './sync-supabase.js',
   './backup.js',
   './fff-api.js',

@@ -774,7 +774,11 @@
     setTimeout(() => {
       compressStoredImages().then(r => {
         if (r.done) console.info(`[pre-seance] ${r.done} capture(s) compressée(s), −${Math.round(r.saved / 1024)} Ko`);
-      }).catch(e => console.warn('[pre-seance] compression images :', e));
+      }).catch(e => console.warn('[pre-seance] compression images :', e))
+        // v8.71.0 : puis sortie des images vers IndexedDB (libère localStorage)
+        .then(() => window.ImageStore?.migrateLocal?.())
+        .then(r => { if (r?.moved) console.info(`[images] ${r.moved} image(s) déplacée(s) vers IndexedDB, −${Math.round((r.saved || 0) / 1024)} Ko`); })
+        .catch(e => console.warn('[images] migration :', e));
     }, 4000);
   }
 
@@ -794,7 +798,9 @@
       });
       // v8.55.0 : compression (PNG brut = jusqu'à 500 Ko/séance → sync Supabase en 500)
       const dataUrl = await compressDataUrl(rawUrl);
-      draft.contenuHtml = `<div class="ps-pdf-content-image"><img src="${dataUrl}" alt="Séance"></div>`;
+      const inlineHtml = `<div class="ps-pdf-content-image"><img src="${dataUrl}" alt="Séance"></div>`;
+      // v8.71.0 : l'image va dans IndexedDB, la fiche ne garde qu'une référence
+      draft.contenuHtml = window.ImageStore ? await window.ImageStore.externalizeHtml(inlineHtml) : inlineHtml;
       toast('Image importée (' + file.name + ')');
       renderEditor();
     } catch (e) {
@@ -1771,8 +1777,10 @@
 
     const win = window.open('', '_blank');
     if (!win) { toast('Popup bloquée — autorise les pop-ups pour ce site'); return; }
-    win.document.write(html);
-    win.document.close();
+    // v8.71.0 : la fenêtre s'ouvre tout de suite (anti pop-up), les images IndexedDB sont remises ensuite
+    const write = full => { win.document.write(full); win.document.close(); };
+    if (window.ImageStore) window.ImageStore.inlineHtml(html).then(write, () => write(html));
+    else write(html);
     close();
   }
 

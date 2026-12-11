@@ -57,6 +57,7 @@
 <script src="../exercises-library.js"></script>
 <script>window.__PS_NO_MIGRATION = true;</script>
 <script src="../pre-seance.js"></script>
+<script src="../image-store.js"></script>
 <script src="../sync-supabase.js"></script>
 <script>window.__BACKUP_NO_AUTO = true;</script>
 <script src="../backup.js"></script>
@@ -1114,6 +1115,50 @@ describe('BackupModule — espace de stockage', () => {
     expect(B.isQuotaError({ code: 22 })).toBe(true);
     expect(B.isQuotaError({ name: 'NS_ERROR_DOM_QUOTA_REACHED' })).toBe(true);
     expect(B.isQuotaError(new TypeError('x'))).toBe(false);
+  });
+});
+
+// ── Suite 21 : images des fiches hors localStorage (v8.71.0) ──
+describe('ImageStore — images des fiches dans IndexedDB', () => {
+  const IS = window.ImageStore;
+  const IMG = 'data:image/jpeg;base64,' + 'A'.repeat(500);
+  const IMG2 = 'data:image/webp;base64,' + 'B'.repeat(300);
+  const html = '<div class="ps-pdf-content-image"><img src="' + IMG + '" alt="Séance"></div>';
+
+  it('hashId : stable, différent selon le contenu', () => {
+    expect(IS.hashId(IMG)).toBe(IS.hashId(IMG));
+    expect(IS.hashId(IMG) === IS.hashId(IMG2)).toBe(false);
+    expect(/^img_[a-z0-9]+$/.test(IS.hashId(IMG))).toBe(true);
+  });
+
+  it('toRefs puis fromRefs : aller-retour identique, HTML allégé', () => {
+    const r = IS.toRefs(html);
+    expect(r.images.length).toBe(1);
+    expect(r.html.includes('base64,AAAA')).toBe(false);
+    expect(r.html).toContain('data-idb="' + IS.hashId(IMG) + '"');
+    expect(r.html).toContain('alt="Séance"');
+    expect(IS.fromRefs(r.html, id => id === r.images[0].id ? IMG : undefined).html).toBe(html);
+    expect(IS.toRefs(r.html).images.length).toBe(0); // idempotent
+  });
+
+  it('image introuvable : la référence est gardée telle quelle (rien de perdu)', () => {
+    const ref = IS.toRefs(html).html;
+    const back = IS.fromRefs(ref, () => undefined);
+    expect(back.html).toBe(ref);
+    expect(back.missing.length).toBe(1);
+  });
+
+  it('externalizeStorePure / inlineStorePure : séances, sans toucher l entrée ni les autres champs', () => {
+    const store = { u13: { '2026-09-10': { preparation: { contenuHtml: html, objectif: 'x' }, bilan: { a: 1 } },
+                           '2026-09-17': { preparation: { contenuHtml: '' } } } };
+    const ext = IS.externalizeStorePure(store);
+    expect(ext.images.length).toBe(1);
+    expect(store.u13['2026-09-10'].preparation.contenuHtml).toBe(html);
+    expect(ext.store.u13['2026-09-10'].preparation.objectif).toBe('x');
+    expect(IS.storeRefs(ext.store)).toEqual([IS.hashId(IMG)]);
+    const back = IS.inlineStorePure(ext.store, id => id === IS.hashId(IMG) ? IMG : undefined);
+    expect(back.store).toEqual(store);
+    expect(back.missing).toEqual([]);
   });
 });
 
