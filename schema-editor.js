@@ -26,6 +26,7 @@
     { key: 'pA',      icon: '🔵', label: 'Joueur A' },
     { key: 'pB',      icon: '🟠', label: 'Joueur B' },
     { key: 'gk',      icon: '🟡', label: 'Gardien' },
+    { key: 'pN',      icon: '🟢', label: 'Joker' },
     { key: 'cone',    icon: '🔺', label: 'Plot' },
     { key: 'ball',    icon: '⚽', label: 'Ballon' },
     { key: 'goal',    icon: '🥅', label: 'Mini-but' },
@@ -36,8 +37,65 @@
     { key: 'text',    icon: '🔤', label: 'Texte' },
     { key: 'erase',   icon: '🧽', label: 'Gommer' },
   ];
-  const POINT_TYPES = ['pA', 'pB', 'gk', 'cone', 'ball', 'goal', 'text'];
+  const POINT_TYPES = ['pA', 'pB', 'gk', 'pN', 'cone', 'ball', 'goal', 'text'];
   const LINE_TYPES = ['pass', 'run', 'dribble', 'zone'];
+
+  /* ── v8.76.0 : modèles de départ (dispositifs génériques, dessins originaux) ── */
+  const P = (t, x, y, n) => (n ? { t, x, y, n } : { t, x, y });
+  const L = (t, x1, y1, x2, y2) => ({ t, x1, y1, x2, y2 });
+  const corners = (x1, y1, x2, y2) => [P('cone', x1, y1), P('cone', x2, y1), P('cone', x1, y2), P('cone', x2, y2)];
+  const BUILTIN_TEMPLATES = [
+    { id: 'rondo-4c1', name: 'Rondo 4c1', schema: { field: 'libre', items: [
+      L('zone', 330, 155, 670, 495), ...corners(330, 155, 670, 495),
+      P('pA', 330, 325, 1), P('pA', 500, 155, 2), P('pA', 670, 325, 3), P('pA', 500, 495, 4),
+      P('pB', 500, 325, 1), P('ball', 356, 342), L('pass', 345, 310, 480, 172) ] } },
+    { id: 'rondo-5c2', name: 'Rondo 5c2', schema: { field: 'libre', items: [
+      L('zone', 290, 120, 710, 530), ...corners(290, 120, 710, 530),
+      P('pA', 290, 260, 1), P('pA', 500, 120, 2), P('pA', 710, 260, 3), P('pA', 620, 530, 4), P('pA', 380, 530, 5),
+      P('pB', 460, 300, 1), P('pB', 545, 390, 2), P('ball', 312, 278), L('pass', 305, 245, 482, 134) ] } },
+    { id: 'conservation-4c4-jokers', name: 'Conservation 4c4 + 2 jokers', schema: { field: 'libre', items: [
+      L('zone', 150, 100, 850, 550), ...corners(150, 100, 850, 550),
+      P('pA', 300, 220, 1), P('pA', 450, 410, 2), P('pA', 610, 180, 3), P('pA', 700, 430, 4),
+      P('pB', 380, 300, 1), P('pB', 530, 255, 2), P('pB', 570, 470, 3), P('pB', 260, 430, 4),
+      P('pN', 150, 325), P('pN', 850, 325), P('ball', 322, 236), L('pass', 318, 220, 592, 186) ] } },
+    { id: '1c1-mini-buts', name: '1c1 vers mini-buts', schema: { field: 'libre', items: [
+      L('zone', 220, 150, 800, 500), P('goal', 800, 240), P('goal', 800, 410), P('goal', 220, 325),
+      P('pA', 320, 325, 1), P('ball', 344, 340), P('pB', 560, 325, 1),
+      P('pA', 110, 290, 2), P('pA', 110, 360, 3), L('dribble', 345, 330, 520, 290), L('run', 520, 280, 760, 240) ] } },
+    { id: '2c1-finition', name: '2c1 + gardien (finition)', schema: { field: 'demi', items: [
+      P('pA', 480, 220, 1), P('ball', 503, 236), P('pA', 480, 450, 2), P('pB', 690, 330, 1), P('gk', 945, 325),
+      L('dribble', 500, 225, 640, 230), L('pass', 650, 245, 790, 410), L('run', 495, 445, 780, 425),
+      P('cone', 380, 160), P('cone', 380, 490) ] } },
+    { id: 'jeu-4c4-gardiens', name: 'Jeu réduit 4c4 + gardiens', schema: { field: 'entier', items: [
+      P('gk', 60, 325), P('gk', 940, 325),
+      P('pA', 230, 190, 1), P('pA', 230, 460, 2), P('pA', 390, 325, 3), P('pA', 540, 200, 4),
+      P('pB', 770, 190, 1), P('pB', 770, 460, 2), P('pB', 610, 325, 3), P('pB', 460, 455, 4),
+      P('ball', 412, 342) ] } },
+    { id: 'passes-triangle', name: 'Passes en triangle', schema: { field: 'libre', items: [
+      P('cone', 300, 470), P('cone', 700, 470), P('cone', 500, 160),
+      P('pA', 300, 470, 1), P('pA', 500, 160, 2), P('pA', 700, 470, 3), P('pA', 250, 520, 4), P('ball', 322, 486),
+      L('pass', 318, 452, 488, 182), L('pass', 515, 182, 688, 450), L('run', 290, 440, 470, 175) ] } },
+    { id: 'circuit-conduite-frappe', name: 'Conduite + frappe', schema: { field: 'demi', items: [
+      P('pA', 170, 325, 1), P('ball', 194, 340), P('pA', 110, 325, 2),
+      P('cone', 300, 325), P('cone', 390, 325), P('cone', 480, 325), P('cone', 570, 325), P('cone', 660, 325),
+      L('dribble', 200, 330, 690, 330), L('pass', 720, 325, 935, 300), P('gk', 945, 325), { t: 'text', x: 780, y: 255, s: 'Frappe' } ] } },
+  ];
+
+  // Modèles personnels : rangés dans les données de l'app (state.data._schemaTemplates),
+  // comme la bibliothèque d'exos → inclus dans les sauvegardes et la synchro (élément par id).
+  function loadUserTemplates() {
+    const a = window.appState && window.appState.data && window.appState.data._schemaTemplates;
+    return Array.isArray(a) ? a.filter(x => x && x.id && x.schema) : [];
+  }
+  function saveUserTemplates(list) {
+    const st = window.appState;
+    if (!st || !st.data) return false;
+    st.data._schemaTemplates = list;
+    try { window.appUtils?.flushPersist?.(); return true; } catch { return false; }
+  }
+  function allTemplates() {
+    return BUILTIN_TEMPLATES.map(x => ({ ...x, builtin: true })).concat(loadUserTemplates());
+  }
 
   /* ── Pur (testé) ─────────────────────────────────────── */
 
@@ -122,10 +180,10 @@
     const tag = editing ? ` data-idx="${i}"` : '';
     const hit = (d) => editing ? `<path d="${d}" stroke="transparent" stroke-width="28" fill="none"/>` : '';
     switch (it.t) {
-      case 'pA': case 'pB': case 'gk': {
-        const fill = it.t === 'pA' ? '#2563eb' : it.t === 'pB' ? '#f97316' : '#facc15';
-        const txt = it.t === 'gk' ? 'G' : (it.n || '');
-        const tc = it.t === 'gk' ? '#422006' : '#fff';
+      case 'pA': case 'pB': case 'gk': case 'pN': {
+        const fill = it.t === 'pA' ? '#2563eb' : it.t === 'pB' ? '#f97316' : it.t === 'pN' ? '#a3e635' : '#facc15';
+        const txt = it.t === 'gk' ? 'G' : it.t === 'pN' ? 'J' : (it.n || '');
+        const tc = it.t === 'gk' ? '#422006' : it.t === 'pN' ? '#1a2e05' : '#fff';
         return `<g${tag}><circle cx="${it.x}" cy="${it.y}" r="21" fill="${fill}" stroke="#fff" stroke-width="3"/>`
           + `<text x="${it.x}" y="${it.y + 7}" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" font-weight="700" fill="${tc}">${esc(txt)}</text></g>`;
       }
@@ -260,6 +318,38 @@
     const hint = r.querySelector('.sch-hint'); if (hint) hint.textContent = hintFor(ed.tool);
     const undo = r.querySelector('[data-sch-action="undo"]'); if (undo) undo.disabled = !ed.undo.length;
     const clear = r.querySelector('[data-sch-action="clear"]'); if (clear) clear.disabled = !s.items.length;
+    // v8.76.0 : panneau des modèles (remplace le terrain tant qu'il est ouvert)
+    const panel = r.querySelector('.sch-templates');
+    const stage = r.querySelector('.sch-stage');
+    const tplBtn = r.querySelector('[data-sch-action="templates"]');
+    if (panel && stage) {
+      const show = !!ed.showTpl;
+      if (show && (panel.hidden || ed.tplDirty)) { panel.innerHTML = templatesPanelHtml(); ed.tplDirty = false; }
+      panel.hidden = !show;
+      stage.hidden = show;
+      r.querySelector('.sch-tools').hidden = show;
+      if (tplBtn) tplBtn.classList.toggle('on', show);
+      if (hint && show) hint.textContent = 'Touche un modèle : il remplace le schéma (↶ Annuler pour revenir).';
+    }
+  }
+
+  function templatesPanelHtml() {
+    const mine = loadUserTemplates();
+    const card = (tp, own) => `
+      <div class="sch-tpl">
+        <button type="button" class="sch-tpl-pick" data-sch-action="apply-tpl" data-id="${esc(tp.id)}" title="${esc(tp.name)}">
+          <img src="${toPhoto(tp.schema)}" alt=""><span>${esc(tp.name)}</span>
+        </button>
+        ${own ? `<button type="button" class="sch-tpl-del" data-sch-action="del-tpl" data-id="${esc(tp.id)}" title="Supprimer ce modèle">×</button>` : ''}
+      </div>`;
+    return `
+      <div class="sch-tpl-grid">${BUILTIN_TEMPLATES.map(tp => card(tp, false)).join('')}</div>
+      <div class="sch-tpl-mine-head">
+        <strong>⭐ Mes modèles</strong>
+        <button type="button" class="sch-chip" data-sch-action="save-tpl" ${ed.schema.items.length ? '' : 'disabled'}>＋ Enregistrer le schéma actuel</button>
+      </div>
+      ${mine.length ? `<div class="sch-tpl-grid">${mine.map(tp => card(tp, true)).join('')}</div>`
+        : '<p class="sch-tpl-empty">Dessine un dispositif que tu utilises souvent, puis enregistre-le ici pour repartir de lui la prochaine fois.</p>'}`;
   }
 
   function build() {
@@ -273,7 +363,9 @@
           </div>
           <div class="sch-bar">
             ${FIELDS.map(f => `<button type="button" class="sch-chip ${s.field === f.key ? 'on' : ''}" data-sch-action="field" data-val="${f.key}">${f.label}</button>`).join('')}
+            <button type="button" class="sch-chip sch-chip-tpl" data-sch-action="templates">📋 Modèles</button>
           </div>
+          <div class="sch-templates" hidden></div>
           <div class="sch-tools" role="toolbar" aria-label="Outils">
             ${TOOLS.map(t => `<button type="button" class="sch-tool ${ed.tool === t.key ? 'on' : ''}" data-sch-action="tool" data-val="${t.key}" title="${esc(t.label)}">
               <span class="sch-tool-ic">${t.icon}</span><span class="sch-tool-lbl">${esc(t.label)}</span></button>`).join('')}
@@ -406,6 +498,32 @@
     const a = el.dataset.schAction;
     if (!ed || !a) return;
     if (a === 'tool') { ed.tool = el.dataset.val; render(); return; }
+    if (a === 'templates') { ed.showTpl = !ed.showTpl; render(); return; }
+    if (a === 'apply-tpl') {
+      const tp = allTemplates().find(x => x.id === el.dataset.id);
+      if (!tp) return;
+      if (ed.schema.items.length && !confirm(`Remplacer le schéma actuel par « ${tp.name} » ?\n(↶ Annuler permet de revenir en arrière)`)) return;
+      pushUndo();
+      ed.schema = normalize(JSON.parse(JSON.stringify(tp.schema)));
+      ed.showTpl = false; ed.tool = 'move';
+      render(); return;
+    }
+    if (a === 'save-tpl') {
+      if (!ed.schema.items.length) return;
+      const name = (window.prompt('Nom du modèle (ex. « Rondo 6c3 en losange ») :', '') || '').trim().slice(0, 40);
+      if (!name) return;
+      const list = loadUserTemplates();
+      list.push({ id: 'u_' + Date.now().toString(36), name, schema: normalize(ed.schema) });
+      if (!saveUserTemplates(list)) { alert('Impossible d\'enregistrer le modèle (stockage plein ?)'); return; }
+      ed.tplDirty = true; render(); return;
+    }
+    if (a === 'del-tpl') {
+      const list = loadUserTemplates();
+      const tp = list.find(x => x.id === el.dataset.id);
+      if (!tp || !confirm(`Supprimer le modèle « ${tp.name} » ?`)) return;
+      saveUserTemplates(list.filter(x => x.id !== tp.id));
+      ed.tplDirty = true; render(); return;
+    }
     if (a === 'field') { pushUndo(); ed.schema.field = el.dataset.val; render(); return; }
     if (a === 'undo') { const prev = ed.undo.pop(); if (prev) ed.schema = JSON.parse(prev); render(); return; }
     if (a === 'clear') {
@@ -432,5 +550,5 @@
     handleAction(t);
   }, true);
 
-  window.SchemaEditor = { open, close, renderSvg, toPhoto, normalize, wavePath, nextNumber, nearestItem, cropBox, TOOLS, FIELDS };
+  window.SchemaEditor = { open, close, renderSvg, toPhoto, normalize, wavePath, nextNumber, nearestItem, cropBox, BUILTIN_TEMPLATES, loadUserTemplates, TOOLS, FIELDS };
 })();

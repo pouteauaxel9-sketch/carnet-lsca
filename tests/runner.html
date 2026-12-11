@@ -1219,6 +1219,23 @@ describe('SchemaEditor — schémas d exercice', () => {
     expect(SE.renderSvg({ items: [{ t: 'cone', x: 5, y: 5 }] }, { crop: true })).toContain('viewBox="0 0 360 240"');
   });
 
+  it('modèles intégrés : ids uniques, rien de perdu à la normalisation, dans le terrain', () => {
+    const T = SE.BUILTIN_TEMPLATES;
+    expect(T.length >= 8).toBe(true);
+    expect(new Set(T.map(x => x.id)).size).toBe(T.length);
+    T.forEach(tp => {
+      const n = SE.normalize(tp.schema);
+      expect(n.items.length).toBe(tp.schema.items.length);
+      expect(n.field).toBe(tp.schema.field);
+    });
+  });
+
+  it('joker : dessiné en vert avec « J »', () => {
+    const svg = SE.renderSvg({ items: [{ t: 'pN', x: 100, y: 100 }] });
+    expect(svg).toContain('#a3e635');
+    expect(svg).toContain('>J</text>');
+  });
+
   it('carnet PDF accepte un schéma dessiné comme image', () => {
     const photo = SE.toPhoto({ field: 'libre', items: [{ t: 'cone', x: 100, y: 100 }] });
     const html = window.PedagoBook.buildHtml({ cat: 'u13', season: '2026-2027', educator: '', transmission: '', sessions: [],

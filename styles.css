@@ -12500,3 +12500,23 @@ div.more-menu-label { display: block; padding: 4px 12px 2px; }
   .sch-tool-lbl { font-size: 10px; }
   .sch-footer .btn { padding: 8px 10px; }
 }
+
+/* v8.76.0 — Modèles de schémas */
+.sch-box [hidden] { display: none !important; }
+.sch-chip-tpl { margin-left: auto; border-color: #16a34a; color: #166534; background: #f0fdf4; }
+.sch-chip-tpl.on { background: #16a34a; border-color: #16a34a; color: #fff; }
+.sch-chip:disabled { opacity: .5; cursor: default; }
+.sch-templates { padding: 4px 16px 8px; overflow-y: auto; flex: 1 1 auto; min-height: 0; max-height: 62vh; max-height: 62dvh; }
+.sch-tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.sch-tpl { position: relative; }
+.sch-tpl-pick { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 6px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; cursor: pointer; text-align: left; font: inherit; }
+.sch-tpl-pick:hover, .sch-tpl-pick:focus-visible { border-color: #16a34a; box-shadow: 0 0 0 2px #bbf7d0; }
+.sch-tpl-pick img { width: 100%; aspect-ratio: 1000 / 650; border-radius: 6px; display: block; }
+.sch-tpl-pick span { font-size: 12px; font-weight: 700; color: #0f172a; }
+.sch-tpl-del { position: absolute; top: 2px; right: 2px; width: 26px; height: 26px; border-radius: 50%; border: none; background: rgba(15,23,42,.7); color: #fff; font-size: 16px; line-height: 1; cursor: pointer; }
+.sch-tpl-mine-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 14px 0 8px; }
+.sch-tpl-empty { font-size: 12px; color: #64748b; margin: 0; }
+@media (max-width: 600px) {
+  .sch-templates { padding: 4px 8px 8px; max-height: none; }
+  .sch-tpl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+}
