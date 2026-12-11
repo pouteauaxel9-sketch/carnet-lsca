@@ -1218,6 +1218,51 @@ describe('SchemaEditor — schémas d exercice', () => {
   });
 });
 
+// ── Suite 23 : nettoyage images + bandeau stockage (v8.74.0) ──
+describe('Images orphelines & bandeau stockage', () => {
+  const IS = window.ImageStore;
+
+  it('refsInText trouve les références en HTML brut et dans du JSON échappé', () => {
+    const html = '<p><img src="x" data-idb="img_abc1"></p>';
+    const json = JSON.stringify({ c: '<img src="x" data-idb="img_def2">' });
+    expect([...IS.refsInText(html)]).toEqual(['img_abc1']);
+    expect([...IS.refsInText(json)]).toEqual(['img_def2']);
+    expect(IS.refsInText('rien ici').size).toBe(0);
+  });
+
+  it('pickOrphans : supprime seulement les images non utilisées ET anciennes', () => {
+    const now = Date.parse('2026-12-11T12:00:00Z'), day = 86400000;
+    const old = new Date(now - 30 * day).toISOString(), fresh = new Date(now - 2 * day).toISOString();
+    const records = [
+      { id: 'img_used', at: old },     // utilisée → gardée
+      { id: 'img_old', at: old },      // orpheline ancienne → supprimée
+      { id: 'img_new', at: fresh },    // orpheline récente → gardée (marge)
+      { id: 'img_nodate' },            // date inconnue → gardée
+    ];
+    expect(IS.pickOrphans(records, new Set(['img_used']), now, 7 * day)).toEqual(['img_old']);
+  });
+
+  it('refreshStorageBanner retire un bandeau « presque plein » devenu faux', () => {
+    const el = document.createElement('div');
+    el.id = 'storage-banner'; el.className = 'storage-banner storage-banner-warn';
+    document.body.appendChild(el);
+    window.BackupModule.refreshStorageBanner();
+    const gone = !document.getElementById('storage-banner');
+    if (!gone) document.getElementById('storage-banner').remove();
+    expect(gone).toBe(window.BackupModule.currentUsage().level === 'ok');
+  });
+
+  it('refreshStorageBanner ne touche pas au bandeau rouge « plein »', () => {
+    const el = document.createElement('div');
+    el.id = 'storage-banner'; el.className = 'storage-banner storage-banner-full';
+    document.body.appendChild(el);
+    window.BackupModule.refreshStorageBanner();
+    const kept = !!document.getElementById('storage-banner');
+    el.remove();
+    expect(kept).toBe(true);
+  });
+});
+
 // Auto-run au chargement pour voir le résultat tout de suite
 runAll();
 </script>

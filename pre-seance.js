@@ -778,7 +778,13 @@
         // v8.71.0 : puis sortie des images vers IndexedDB (libère localStorage)
         .then(() => window.ImageStore?.migrateLocal?.())
         .then(r => { if (r?.moved) console.info(`[images] ${r.moved} image(s) déplacée(s) vers IndexedDB, −${Math.round((r.saved || 0) / 1024)} Ko`); })
-        .catch(e => console.warn('[images] migration :', e));
+        .catch(e => console.warn('[images] migration :', e))
+        // v8.74.0 : le bandeau « presque plein » affiché au démarrage peut ne plus être vrai
+        .then(() => window.BackupModule?.refreshStorageBanner?.())
+        // v8.74.0 : nettoyage hebdo des images orphelines
+        .then(() => window.ImageStore?.maybeCleanup?.())
+        .then(r => { if (r?.deleted) console.info(`[images] ${r.deleted} image(s) orpheline(s) supprimée(s), −${Math.round((r.freed || 0) / 1024)} Ko`); })
+        .catch(e => console.warn('[images] nettoyage :', e));
     }, 4000);
   }
 

@@ -405,6 +405,15 @@
          <span class="storage-banner-btns"><button type="button" data-backup-action="open">💾 Sauvegarder</button>
          <button type="button" data-storage-close="warn">×</button></span>`;
   }
+  // v8.74.0 : réévalue un bandeau « presque plein » (ex. après la sortie des images
+  // vers IndexedDB) : masqué si l'espace est revenu à la normale, sinon % mis à jour.
+  // Le bandeau rouge « plein » reste : il signale une écriture réellement perdue.
+  function refreshStorageBanner() {
+    const el = document.getElementById('storage-banner');
+    if (!el || !el.classList.contains('storage-banner-warn')) return;
+    if (currentUsage().level === 'ok') storageBanner('none');
+    else storageBanner('warn');
+  }
   document.addEventListener('click', ev => {
     const c = ev.target.closest('[data-storage-close]');
     if (!c) return;
@@ -447,5 +456,6 @@
   window.BackupModule = {
     KEYS, open, close, exportFull, importObject, maybeAutoSnapshot, saveSnapshot, listSnapshots,
     detectFormat, summarize, toPrune, needsSnapshot, signature, storageUsage, currentUsage, isQuotaError,
+    refreshStorageBanner,
   };
 })();

@@ -109,6 +109,26 @@
     return { store: copy, missing };
   }
 
+  // v8.74.0 : références trouvées dans n'importe quel texte (HTML brut ou JSON échappé).
+  const LOOSE_REF_RE = /data-idb=\\?"(img_[a-z0-9]+)/g;
+  function refsInText(text) {
+    const ids = new Set();
+    if (typeof text === 'string' && text.indexOf('data-idb') >= 0) {
+      text.replace(LOOSE_REF_RE, (m, id) => { ids.add(id); return m; });
+    }
+    return ids;
+  }
+
+  // Pur (testé) : images à supprimer = ni référencées, ni récentes (marge de sécurité).
+  function pickOrphans(records, used, now, graceMs) {
+    return (records || []).filter(r => {
+      if (!r || !r.id || used.has(r.id)) return false;
+      const t = Date.parse(r.at || '');
+      if (!Number.isFinite(t)) return false;           // date inconnue → on garde
+      return now - t > graceMs;
+    }).map(r => r.id);
+  }
+
   function storeRefs(store) {
     const ids = new Set();
     eachPrep(store, prep => refsIn(prep.contenuHtml).forEach(id => ids.add(id)));
@@ -134,7 +154,9 @@
     return dbPromise;
   }
 
+  const touched = new Set(); // images vues pendant cette session : jamais nettoyées
   async function putMany(images) {
+    (images || []).forEach(im => im && im.id && touched.add(im.id));
     const todo = (images || []).filter(im => im && im.id && im.dataUrl && !cache.has(im.id));
     if (!todo.length) return 0;
     const d = await db();
@@ -228,6 +250,60 @@
     return { moved: real.length, saved: raw.length - next.length };
   }
 
+  // v8.74.0 : nettoyage des images orphelines (fiche supprimée, image remplacée…).
+  // Prudent : on ne supprime que ce qui n'est référencé dans AUCUNE valeur de
+  // localStorage, n'a pas servi pendant cette session et a plus de graceDays jours.
+  // Les sauvegardes (copies auto + fichiers) contiennent leurs images en ligne :
+  // elles ne dépendent pas d'IndexedDB.
+  async function cleanupOrphans(opts) {
+    const graceDays = (opts && opts.graceDays) || 7;
+    const raw = localStorage.getItem(LIVE_KEY);
+    if (!raw) return { deleted: 0, skipped: 'no-sessions' };   // stockage vide / en cours de restauration
+    try { JSON.parse(raw); } catch { return { deleted: 0, skipped: 'bad-json' }; }
+    const used = new Set(touched);
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      refsInText(localStorage.getItem(k)).forEach(id => used.add(id));
+    }
+    const d = await db();
+    const records = await new Promise((resolve, reject) => {
+      const out = [];
+      const req = d.transaction(STORE, 'readonly').objectStore(STORE).openCursor();
+      req.onsuccess = () => {
+        const c = req.result;
+        if (!c) return resolve(out);
+        out.push({ id: c.value.id, at: c.value.at, size: (c.value.dataUrl || '').length });
+        c.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+    const ids = pickOrphans(records, used, Date.now(), graceDays * 86400000);
+    if (!ids.length) return { deleted: 0, total: records.length };
+    // Re-vérifier juste avant d'effacer (une écriture a pu arriver entre-temps)
+    for (let i = 0; i < localStorage.length; i++) refsInText(localStorage.getItem(localStorage.key(i))).forEach(id => used.add(id));
+    const finalIds = ids.filter(id => !used.has(id) && !touched.has(id));
+    await new Promise((resolve, reject) => {
+      const t = d.transaction(STORE, 'readwrite');
+      const s = t.objectStore(STORE);
+      finalIds.forEach(id => s.delete(id));
+      t.oncomplete = resolve;
+      t.onerror = () => reject(t.error);
+    });
+    finalIds.forEach(id => cache.delete(id));
+    const freed = records.filter(r => finalIds.includes(r.id)).reduce((a, r) => a + r.size, 0);
+    return { deleted: finalIds.length, total: records.length, freed };
+  }
+
+  // Au plus une fois par semaine (appelé après la migration au démarrage).
+  const GC_KEY = 'cfb6_img_gc_at';
+  async function maybeCleanup() {
+    const last = Date.parse(localStorage.getItem(GC_KEY) || '');
+    if (Number.isFinite(last) && Date.now() - last < 7 * 86400000) return { deleted: 0, skipped: 'recent' };
+    const r = await cleanupOrphans();
+    if (!r.skipped) { try { localStorage.setItem(GC_KEY, new Date().toISOString()); } catch {} }
+    return r;
+  }
+
   /* ── Affichage ─────────────────────────────────────── */
 
   function hydrate(root) {
@@ -258,5 +334,6 @@
   window.ImageStore = {
     PLACEHOLDER, hashId, toRefs, fromRefs, refsIn, externalizeStorePure, inlineStorePure, storeRefs,
     externalizeStore, inlineStore, externalizeHtml, inlineHtml, migrateLocal, hydrate, count,
+    refsInText, pickOrphans, cleanupOrphans, maybeCleanup,
   };
 })();
