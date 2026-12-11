@@ -126,9 +126,10 @@
 
   /* ── Ouverture / init ───────────────────────────────── */
 
-  function open() {
+  // v8.64.1 : open(date) pour éditer une séance passée (avant : toujours aujourd'hui)
+  function open(dateArg) {
     const cat = state().cat;
-    const date = todayIso();
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(dateArg || '')) ? dateArg : todayIso();
     const week = window.WeeklyFocusModule?.getCurrentWeek?.(cat);
     // v8.50.0 : les principes viennent du Plan de saison (9 principes FFF, ceux du cycle en cours en tête).
     // L'ancienne vue Semaine (WeeklyFocusModule) n'existe plus depuis v8.19.0.
@@ -882,7 +883,7 @@
               </section>
 
               <section class="ps-panel ps-field-panel">
-                <h4>🎯 Principes travaillés aujourd'hui
+                <h4>🎯 Principes travaillés ${draft.date < todayIso() ? '' : 'aujourd\'hui'}
                   <small>(${(draft.selectedPrincipleNums || []).length}/${draft.principes.length})</small>
                 </h4>
                 ${draft.principes.length ? `
@@ -1058,11 +1059,11 @@
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button class="btn btn-ghost" type="button" data-pre-action="close">Annuler</button>
               <button class="btn btn-primary" type="button" data-pre-action="print">🖨 Générer le PDF</button>
-              <button class="btn" type="button" data-pre-action="launch-terrain"
+              ${draft.date < todayIso() ? '' : `<button class="btn" type="button" data-pre-action="launch-terrain"
                       style="background:#dc2626;color:white;font-weight:700;border:none;box-shadow:0 2px 8px rgba(220,38,38,.35)"
                       title="Démarre la séance au coup d'envoi — obligatoire pour que la jonglerie, les objectifs et les présences soient sauvegardés dans les bilans">
                 ⚽ Au coup d'envoi : Lancer Mode Terrain
-              </button>
+              </button>`}
             </div>
           </div>
         </div>

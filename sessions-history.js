@@ -484,7 +484,7 @@
       <section class="sh-section sh-prep-section">
         <div class="sh-section-title-row">
           <h3>🎯 Préparation de la séance</h3>
-          <button class="btn btn-ghost sh-edit-btn" type="button" data-action="open-pre-seance">
+          <button class="btn btn-ghost sh-edit-btn" type="button" data-action="open-pre-seance" data-date="${h(date)}">
             ✎ Éditer / Regénérer PDF
           </button>
         </div>

@@ -2589,7 +2589,8 @@ document.addEventListener('click', event => {
     return;
   }
   if (action === 'open-pre-seance') {
-    window.PreSeanceModule?.open?.();
+    // v8.64.1 : data-date = édition d'une séance passée (Bilans → séance) ; sinon séance du jour
+    window.PreSeanceModule?.open?.(target.dataset.date || undefined);
     return;
   }
 
