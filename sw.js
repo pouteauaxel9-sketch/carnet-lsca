@@ -22,7 +22,7 @@
  *  - APIs externes : network-only
  */
 
-const CACHE_VERSION = 'v8.72.0-editeur-schemas';
+const CACHE_VERSION = 'v8.73.0-app-decoupe';
 const STATIC_CACHE  = 'cfb-static-'  + CACHE_VERSION;
 const RUNTIME_CACHE = 'cfb-runtime-' + CACHE_VERSION;
 
@@ -32,7 +32,13 @@ const STATIC_ASSETS = [
   './styles.css',
   './error-log.js',
   './app-config.js',
-  './app.js',
+  './app-core.js',
+  './app-scoring.js',
+  './app-feeds.js',
+  './app-render-dashboard.js',
+  './app-render-player.js',
+  './app-actions.js',
+  './app-boot.js',
   './auth-local.js',
   // evaluation-seance.js supprimé v8.15.0
   './roster.js',

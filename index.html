@@ -24,7 +24,7 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<!-- Splash screen affiché avant l'exécution de app.js — retiré au premier renderMain -->
+<!-- Splash screen affiché avant l'exécution de app-boot.js — retiré au premier renderMain -->
 <div class="boot-splash" id="boot-splash" aria-hidden="true">
   <div class="boot-splash-logo">
     <img src="assets/logo-louverne-sports.png" alt="" width="120" height="120">
@@ -125,7 +125,14 @@
 <script src="error-log.js"></script>
 <!-- v8.41.0 : app-config.js avant app.js pour que les constantes soient disponibles -->
 <script src="app-config.js"></script>
-<script src="app.js"></script>
+<!-- v8.73.0 : ex-app.js découpé, à garder dans cet ordre -->
+<script src="app-core.js"></script>
+<script src="app-scoring.js"></script>
+<script src="app-feeds.js"></script>
+<script src="app-render-dashboard.js"></script>
+<script src="app-render-player.js"></script>
+<script src="app-actions.js"></script>
+<script src="app-boot.js"></script>
 <script src="auth-local.js"></script>
 <!-- evaluation-seance.js supprimé en v8.15.0 (évaluation retirée — trop fastidieuse) -->
 <!-- observation-match.js supprimé en v8.7.0 (nettoyage legacy observations) -->

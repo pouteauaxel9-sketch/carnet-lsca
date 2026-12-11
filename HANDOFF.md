@@ -29,7 +29,14 @@ Je m'appelle **Axel Pouteau**. Je suis éducateur foot bénévole au club **Louv
 
 **Fichiers principaux** (racine du repo) :
 - `index.html` — shell + ordre de chargement des scripts
-- `app.js` — monstre central (~3000 lignes) : state, render, vues joueurs, matchs, bilans
+- Ex-`app.js` découpé en v8.73.0 (scripts classiques, **ordre de chargement obligatoire**, déclarations globales partagées) :
+  - `app-core.js` — state, q/qq/h, toasts, persistance
+  - `app-scoring.js` — profils, notes, scores, niveaux, résumés
+  - `app-feeds.js` — flux GitHub/manuels, classements FFF, lecture Supabase
+  - `app-render-dashboard.js` — navigation, filtres, liste, tableau de bord
+  - `app-render-player.js` — fiche joueur, vue équipe, bilans, renderMain/renderAll, graphiques
+  - `app-actions.js` — édition joueur, photo, rapport, config sync, sauvegardes, export/import
+  - `app-boot.js` — loadAll, window.appUtils, MODULE_DISPATCHERS / INPUT_DISPATCHERS, écouteurs, démarrage
 - `app-config.js` — toutes les constantes (CAT_LABELS, TEAM_SOURCE_CONFIG, PILLARS, POSTES…)
 - `sw.js` — Service Worker, **la constante `CACHE_VERSION` est LE point unique de bump**
 - `pre-seance.js` — module Fiche pré-séance (modal, draft, impression A4 paysage pliée)
@@ -71,7 +78,7 @@ Persisté dans `localStorage['cfb6_state']` via `JSON.stringify(state.data)`.
 - **Pas de framework. Pas de build. Pas de TypeScript.** Vanilla JS, tagged templates pour le HTML.
 - **Noms de fonctions en français côté métier**, anglais côté technique. Commentaires en français.
 - **Toujours échapper avec `h()`** quand on injecte des données user dans du HTML. L'apostrophe (clubs comme "L'ALLIANCE", "D'ORLEANS") a déjà causé 1 bug sérieux (v8.43.0) : les attributs HTML doivent être entre `"` doubles et `h()` escape bien `&#39;`.
-- **Dispatchers event** : chaque module utilise un attribut `data-xxx-action` et un handler central. Pour ajouter un module, 1 ligne dans `MODULE_DISPATCHERS` dans app.js (dispatchers click), et éventuellement `INPUT_DISPATCHERS` pour change/input.
+- **Dispatchers event** : chaque module utilise un attribut `data-xxx-action` et un handler central. Pour ajouter un module, 1 ligne dans `MODULE_DISPATCHERS` dans app-boot.js (dispatchers click), et éventuellement `INPUT_DISPATCHERS` pour change/input.
 - **Pattern modal backdrop** : `data-xxx-action="close-backdrop"` avec `if (el.classList.contains('modal-overlay')) close()` (pas `event.target === el` qui ne marche pas avec closest()).
 - **Bump SW à chaque modif JS/CSS/HTML**. Format : `CACHE_VERSION = 'v8.X.Y-description-kebab'`. Scripts cassants = bump mineur (X), simples fixes = patch (Y).
 - **Debounce persist** : `schedulePersist()` (débounce 400-1000ms). `flushPersist()` pour forcer immédiatement (ex: fermeture Mode Terrain).
@@ -137,11 +144,12 @@ J'ai fait un gros audit stratégique récemment. J'ai choisi :
 - v8.70.0 : **audit iPhone** — (1) champs à 16 px sur écran tactile (Safari zoomait au focus sous 16 px ; libellés du menu de groupe raccourcis « Présent » / « Absent ») ; (2) stockage : garde-fou `setItem` dans backup.js → bandeau rouge « Stockage plein » au lieu d'une perte silencieuse (erreur relancée), bandeau jaune au démarrage au-delà de 70 % de ~5 Mo, jauge dans « Copies de sécurité » (`storageUsage`, `currentUsage`, `isQuotaError`), `navigator.storage.persist()`. **À suivre** : `contenuHtml` des fiches importées = ~90 % du stockage (images) → à sortir de localStorage (IndexedDB) avant d'atteindre la limite Safari ; PDF via `window.open` à tester en app installée sur iPhone.
 - v8.71.0 : **images des fiches hors de localStorage** (`image-store.js`, IndexedDB « cfb6_images ») — `preparation.contenuHtml` ne garde que `<img src="(gif 1 px)" data-idb="img_…">` (id = empreinte du contenu, identique sur tous les appareils). Affichage : MutationObserver qui remplit les `img[data-idb]`. **Format Supabase inchangé** : images remises en ligne avant envoi (`inlineStore` dans pushNowInner), ressorties à la réception (`externalizeRemote` avant `mergeRemoteIntoLocal`) → appareils pas à jour OK. Sauvegardes (copies + fichier) avec images (`withImages`), restauration → `withoutImages`. PDF fiche : fenêtre ouverte tout de suite puis `inlineHtml`. Migration au démarrage après la compression (`migrateLocal`, compare-and-swap). Données test : séances 4,9 → 0,1 M caractères, stockage 48 % → 5 %. Pas de nettoyage des images orphelines (pour l'instant).
 - v8.72.0 : **éditeur de schémas d'exo** (`schema-editor.js`, `window.SchemaEditor`) — bouton « ✏️ Dessiner le schéma » dans le formulaire d'exo. Terrain (surface / demi / entier), joueurs A (bleus, numérotés) / B (orange) / gardien, plot, ballon, mini-but, passe (pleine), course (pointillés), conduite (ondulée), zone, texte, gomme, annuler. Pointer Events (souris + doigt, tolérance ≈ 22 px pour attraper un élément, plein écran sous 600 px). Enregistre `ex.schema` (`{v:1, field, items}`, re-modifiable) **et** `ex.photo` = `data:image/svg+xml;charset=utf-8,…` (≈ 5 Ko) → s'affiche partout sans autre changement ; carnet PDF : `safeImg` accepte ce format. Une photo importée remplace le dessin (`schema = null`).
+- v8.72.1 : éditeur de schémas **sans reconstruction à chaque clic** — la fenêtre est construite une fois (`build`), puis `render` ne met à jour que le contenu du `<svg>` (`svgInner`), l'outil actif, le terrain, l'aide et les boutons Annuler / Tout effacer (plus d'animation d'ouverture rejouée, barre d'outils qui garde sa position).
+- v8.73.0 : **app.js découpé en 7 fichiers** (voir la liste des fichiers) — coupe aux frontières de fonctions, concaténation identique octet pour octet à l'ancien app.js, aucun changement de code. Ajouter une fonction : dans le fichier de son thème ; du code exécuté au chargement doit rester dans app-boot.js (les autres fichiers ne font que déclarer).
 
 **Autres TODOs qui traînent :**
 - Audit mobile iPhone (postponé, j'ai pas d'iPhone sous la main)
 - ~~`git rm` des fichiers `.js` dormants~~ fait en v8.56.0 (feeds-form, pdf-logos, pdf-report). Restent 4 maquettes `pre-seance-mockup*.html` à la racine (servies publiquement par Netlify)
-- Potentiellement split app.js en 3 (vues/handlers/render) — pas urgent
 
 ---
 
@@ -169,7 +177,7 @@ J'ai fait un gros audit stratégique récemment. J'ai choisi :
 ## 📂 Où lire en premier quand tu arrives
 
 1. `index.html` — pour voir l'ordre de chargement et la structure HTML
-2. `app.js` lignes 1-200 — state, config, utils
+2. `app-core.js` — state, config, utils
 3. `sw.js` — version actuelle + liste des assets
 4. `pre-seance.js` et `exercises-library.js` — le chantier en cours
 5. Ce fichier (HANDOFF.md) — si tu l'as oublié

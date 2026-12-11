@@ -157,15 +157,17 @@
 
   // SVG complet (autonome : utilisable en <img src="data:image/svg+xml,…">).
   function renderSvg(schema, opts) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">`
+      + svgInner(schema, opts) + `</svg>`;
+  }
+  function svgInner(schema, opts) {
     const s = normalize(schema);
     const editing = !!(opts && opts.editing);
     const marker = (id, col) => `<marker id="${id}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="${col}"/></marker>`;
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">`
-      + `<defs>${marker('sa-w', '#ffffff')}${marker('sa-y', '#fde047')}${marker('sa-b', '#e0f2fe')}</defs>`
+    return `<defs>${marker('sa-w', '#ffffff')}${marker('sa-y', '#fde047')}${marker('sa-b', '#e0f2fe')}</defs>`
       + fieldSvg(s.field)
       + s.items.map((it, i) => itemSvg(it, i, editing)).join('')
-      + (opts && opts.preview ? opts.preview : '')
-      + `</svg>`;
+      + (opts && opts.preview ? opts.preview : '');
   }
 
   function toPhoto(schema) {
@@ -218,11 +220,24 @@
     root().innerHTML = '';
   }
 
+  // Construit la fenêtre une seule fois ; ensuite on ne met à jour que ce qui change
+  // (sinon chaque clic reconstruit tout et rejoue l'animation d'ouverture).
   function render() {
     if (!ed) return;
+    if (!root().querySelector('.sch-box')) { build(); return; }
     const s = ed.schema;
-    // Garder le défilement de la barre d'outils (sinon elle revient au début à chaque choix)
-    const prevToolsScroll = root().querySelector('.sch-tools')?.scrollLeft || 0;
+    const r = root();
+    const svg = r.querySelector('.sch-stage svg');
+    if (svg) svg.innerHTML = svgInner(s, { editing: true });
+    r.querySelectorAll('[data-sch-action="tool"]').forEach(b => b.classList.toggle('on', b.dataset.val === ed.tool));
+    r.querySelectorAll('[data-sch-action="field"]').forEach(b => b.classList.toggle('on', b.dataset.val === s.field));
+    const hint = r.querySelector('.sch-hint'); if (hint) hint.textContent = hintFor(ed.tool);
+    const undo = r.querySelector('[data-sch-action="undo"]'); if (undo) undo.disabled = !ed.undo.length;
+    const clear = r.querySelector('[data-sch-action="clear"]'); if (clear) clear.disabled = !s.items.length;
+  }
+
+  function build() {
+    const s = ed.schema;
     root().innerHTML = `
       <div class="modal-overlay sch-overlay">
         <div class="modal-box sch-box">
@@ -248,8 +263,6 @@
           </div>
         </div>
       </div>`;
-    const tools = root().querySelector('.sch-tools');
-    if (tools && prevToolsScroll) tools.scrollLeft = prevToolsScroll;
     bindStage();
   }
 
