@@ -22,7 +22,7 @@
  *  - APIs externes : network-only
  */
 
-const CACHE_VERSION = 'v8.62.0-saisie-principes';
+const CACHE_VERSION = 'v8.63.0-sauvegarde-complete';
 const STATIC_CACHE  = 'cfb-static-'  + CACHE_VERSION;
 const RUNTIME_CACHE = 'cfb-runtime-' + CACHE_VERSION;
 
@@ -53,6 +53,7 @@ const STATIC_ASSETS = [
   './sessions-history.js',
   './season-transition.js',
   './sync-supabase.js',
+  './backup.js',
   './fff-api.js',
   './config-fff.js',
   './match-stats.js',

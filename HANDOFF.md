@@ -124,6 +124,7 @@ J'ai fait un gros audit stratégique récemment. J'ai choisi :
 - v8.60.0 : **suivi individuel par principe** — onglet 🎯 Principes dans « Suivi joueur » (fiche joueur) + compteurs vu/équipe dans l'Analyse des groupes (`SeasonPlanModule.playerPrinciples`). Présence = pointage Mode Terrain, sinon fiche, + joueurs placés en groupe ; séance sans pointage ignorée.
 - v8.61.0 : **sync fusionnée par séance** (voir piège n°2).
 - v8.62.0 : **saisie rapide des principes** — Bilans → Séances : bloc « N séances sans principe » (rattrapage en ligne, saison en cours) + section « 🎯 Principes travaillés » sous le bilan d'une séance. Écrit dans `preparation.selectedPrincipleNums` (crée `preparation` si absente) ; principes venant des exos/objectifs affichés 🔒. Helpers `principleState` / `toggleSessionPrinciple` dans season-plan.js (testés).
+- v8.63.0 : **sauvegarde complète** (backup.js) — le fichier JSON contient enfin TOUT (cfb6_state + séances/bilans + roster + plan + URLs FFF ; avant : joueurs seulement). Format `{app, version:3, keys}` ; l'import reconnaît aussi une ligne Supabase et l'ancien format joueurs. Copies auto locales en IndexedDB `cfb6_backups` (1/jour max, 10 auto + 3 « avant restauration »), menu ⋯ → « Copies de sécurité ». Restaurer = copie de sécurité d'abord, écriture des clés, push sync, reload.
 
 **Autres TODOs qui traînent :**
 - Audit mobile iPhone (postponé, j'ai pas d'iPhone sous la main)

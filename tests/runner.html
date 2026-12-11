@@ -55,6 +55,8 @@
 <script src="../exercises-pack.js"></script>
 <script src="../exercises-library.js"></script>
 <script src="../sync-supabase.js"></script>
+<script>window.__BACKUP_NO_AUTO = true;</script>
+<script src="../backup.js"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════
    HARNAIS MINIMAL — describe / it / expect
@@ -773,6 +775,59 @@ describe('SeasonPlanModule.toggleSessionPrinciple / principleState', () => {
     expect([...st.selected]).toEqual([1]);
     expect([...st.locked].sort()).toEqual([5, 8, 9]);
     expect(SP.sessionPrinciples(s, lookup).size).toBe(4);
+  });
+});
+
+// ── Suite 13 : sauvegarde complète (v8.63.0) ──
+describe('BackupModule — formats, résumé, rotation des copies', () => {
+  const B = window.BackupModule;
+  const keys = {
+    cfb6_state: { u13: { a: {} }, _exercises: [{ id: 'x' }, { id: 'y' }] },
+    cfb6_live_sessions_v1: JSON.stringify({ u13: { '2026-12-01': {}, '2026-12-03': {} }, u11: { '2026-12-02': {} } }),
+    cfb6_roster: { u13: [{ name: 'A' }, { name: 'B' }], u11: [{ name: 'C' }] },
+  };
+
+  it('format complet v3 reconnu, chaînes JSON décodées', () => {
+    const f = B.detectFormat({ app: 'carnet-formation-football', version: 3, keys });
+    expect(f.kind).toBe('full');
+    expect(Object.keys(f.keys.cfb6_live_sessions_v1.u13).length).toBe(2);
+  });
+
+  it('ligne Supabase ([{data}]) reconnue ; clés inconnues ignorées', () => {
+    const f = B.detectFormat([{ id: 1, data: Object.assign({ autre: 1 }, keys) }]);
+    expect(f.kind).toBe('supabase');
+    expect(f.keys.autre).toBe(undefined);
+  });
+
+  it('ancien export joueurs seulement → legacy ; n importe quoi → null', () => {
+    expect(B.detectFormat({ version: 2, data: { u13: {}, u11: {} } }).kind).toBe('legacy');
+    expect(B.detectFormat({ foo: 1 }).kind).toBe(null);
+    expect(B.detectFormat(null).kind).toBe(null);
+  });
+
+  it('résumé : joueurs du roster, séances toutes catégories, exos', () => {
+    expect(B.summarize(keys)).toEqual({ players: 3, sessions: 3, exercises: 2 });
+    expect(B.summarize({})).toEqual({ players: 0, sessions: 0, exercises: 0 });
+  });
+
+  it('rotation : garde les 10 auto + 3 manuelles les plus récentes', () => {
+    const list = [];
+    for (let i = 0; i < 12; i++) list.push({ id: 'a' + i, at: '2026-12-' + String(i + 10).padStart(2, '0'), kind: 'auto' });
+    for (let i = 0; i < 4; i++) list.push({ id: 'm' + i, at: '2026-11-0' + (i + 1), kind: 'manual' });
+    expect(B.toPrune(list).sort()).toEqual(['a0', 'a1', 'm0']);
+  });
+
+  it('copie auto : pas si contenu identique, pas 2 fois dans la journée', () => {
+    const now = new Date('2026-12-11T12:00:00Z').getTime();
+    expect(B.needsSnapshot(null, 's1', now)).toBe(true);
+    expect(B.needsSnapshot({ at: '2026-12-01T00:00:00Z', sig: 's1' }, 's1', now)).toBe(false);
+    expect(B.needsSnapshot({ at: '2026-12-11T08:00:00Z', sig: 's0' }, 's1', now)).toBe(false);
+    expect(B.needsSnapshot({ at: '2026-12-10T08:00:00Z', sig: 's0' }, 's1', now)).toBe(true);
+  });
+
+  it('signature stable et sensible au contenu', () => {
+    expect(B.signature('abc')).toBe(B.signature('abc'));
+    expect(B.signature('abc') === B.signature('abd')).toBe(false);
   });
 });
 

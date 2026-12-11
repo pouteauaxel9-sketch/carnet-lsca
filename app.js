@@ -2158,6 +2158,8 @@ function updateBackupBanner() {
 }
 
 function exportData() {
+  // v8.63.0 : sauvegarde COMPLÈTE (joueurs + séances + bilans + roster + plan) via backup.js
+  if (window.BackupModule?.exportFull) { window.BackupModule.exportFull(); updateBackupBanner(); return; }
   const payload = { exportedAt: new Date().toISOString(), app: 'carnet-formation-football', version: 2, data: state.data };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type:'application/json' });
   const url = URL.createObjectURL(blob);
@@ -2176,6 +2178,8 @@ function importData(file) {
   reader.onload = event => {
     try {
       const parsed = JSON.parse(event.target?.result || '{}');
+      // v8.63.0 : fichier complet (ou ligne Supabase) → restauration complète par backup.js
+      if (window.BackupModule?.importObject?.(parsed)) return;
       const nextData = parsed.data || parsed;
       CATS.forEach(cat => {
         if (!state.data[cat]) state.data[cat] = {};
@@ -2572,6 +2576,11 @@ document.addEventListener('click', event => {
   if (action === 'trigger-import') {
     toggleMoreMenu(false);
     q('#import-file').click();
+    return;
+  }
+  if (action === 'open-backups') {
+    toggleMoreMenu(false);
+    window.BackupModule?.open?.();
     return;
   }
   if (action === 'trigger-export-json') {
