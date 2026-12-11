@@ -36,6 +36,8 @@
   // { gi: 0, ti: 0 } = Groupe 1 - Équipe 1 · null = mode drag-and-drop classique
   let activeSlot = null;
   let saveTimer = null;
+  let playerSearch = '';  // v8.65.0 : recherche joueur par nom
+  let presenceView = '';  // v8.65.0 : '' tous · 'present' · 'absent'
   let teamFilter = '';   // '' = toutes équipes · sinon nom d'équipe (ex. 'U11 A')
 
   function state() { return window.appState || {}; }
@@ -289,6 +291,8 @@
   function close() {
     draft = null;
     teamFilter = '';
+    playerSearch = '';
+    presenceView = '';
     const root = document.querySelector('#pre-seance-root');
     if (root) root.innerHTML = '';
   }
@@ -345,8 +349,7 @@
           removePlayerFromAll(pid);
           g.teams[ti].push(pid);
         }
-        persistDraft();
-        renderEditor();
+        if (!refreshPresence(pid)) renderEditor();
         return;
       }
     }
@@ -359,7 +362,130 @@
       draft.presentPids.push(pid);
       if (!draft.pool.includes(pid)) draft.pool.push(pid);
     }
+    if (!refreshPresence(pid)) renderEditor();
+  }
+
+  /* ── v8.66.0 : ligne joueur (réutilisée pour la mise à jour sans re-render) ── */
+  function renderPlayerRow(pid) {
+    // Build options du dropdown : 1 par (groupe, équipe)
+    const slotOptions = [];
+    draft.groupes.forEach((g, gi) => {
+      [0, 1].forEach(ti => {
+        slotOptions.push({ gi, ti });
+      });
+    });
+      const present = draft.presentPids.includes(pid);
+      const slot = present ? findPlayerSlot(pid) : null;
+      const selectVal = slot ? `g${slot.gi}t${slot.ti}` : (present ? 'pool' : 'nonplace');
+      let bgStyle = '';
+      let borderStyle = '';
+      if (slot) {
+        const groupC = GROUP_COLORS[slot.gi % GROUP_COLORS.length];
+        bgStyle = `background:${groupC.soft};`;
+        borderStyle = `border-left:4px solid ${groupC.bg};`;
+      } else if (present) {
+        borderStyle = 'border-left:3px solid #94a3b8;';
+      }
+      const label = playerLabel(pid, draft.cat);
+      const hidden = playerSearch && !matchPlayer(pid, label, playerSearch);
+      return `
+        <div class="ps-player-row ${present ? 'is-present' : ''}" style="${bgStyle}${borderStyle}"
+             data-search="${h(normName(label + ' ' + pid))}" ${hidden ? 'hidden' : ''}>
+          <button type="button" class="ps-player-toggle" aria-pressed="${present}"
+                  title="${present ? 'Marquer absent' : 'Marquer présent'}"
+                  data-pre-action="toggle-present" data-pid="${h(pid)}">
+            <span class="ps-player-check">${present ? '✓' : ''}</span>
+            <span class="ps-player-name">${h(label)}</span>
+          </button>
+          <select class="ps-player-slot-sel ${slot ? 'sel-g' + slot.gi : ''}"
+                  data-pre-action="set-player-slot" data-pid="${h(pid)}">
+            <option value="nonplace" ${selectVal === 'nonplace' ? 'selected' : ''}>— Absent</option>
+            <option value="pool" ${selectVal === 'pool' ? 'selected' : ''}>👥 Présent (pool)</option>
+            ${slotOptions.map(o => {
+              const label = `G${o.gi + 1}·${o.ti === 0 ? 'A' : 'B'}`;
+              const key = `g${o.gi}t${o.ti}`;
+              return `<option value="${key}" ${selectVal === key ? 'selected' : ''}>${label}</option>`;
+            }).join('')}
+          </select>
+        </div>`;
+
+  }
+
+  function renderGroupsSection() {
+    return `
+              <h4>Groupes (${draft.nbGroupes})</h4>
+              <div class="ps-groups-grid ps-groups-grid-${draft.nbGroupes}">
+                ${draft.groupes.map((g, gi) => renderGroupCard(g, gi)).join('')}
+              </div>`;
+  }
+
+  // Après un changement de statut d'un joueur : on ne remplace que sa ligne, les
+  // compteurs et la grille des groupes (plus de re-render complet : la liste garde
+  // son défilement, pas de clignotement). Retourne false → re-render complet.
+  function refreshPresence(pid) {
+    const root = document.querySelector('#pre-seance-root');
+    const btn = root && [...root.querySelectorAll('.ps-player-toggle')].find(b => b.dataset.pid === pid);
+    const row = btn?.closest('.ps-player-row');
+    const groups = root?.querySelector('.ps-groups-section');
+    if (!row || !groups) return false;
+    persistDraft();
+    const tpl = document.createElement('template');
+    tpl.innerHTML = renderPlayerRow(pid).trim();
+    const fresh = tpl.content.firstElementChild;
+    if (presenceView && (presenceView === 'present') !== draft.presentPids.includes(pid)) fresh.hidden = true;
+    row.replaceWith(fresh);
+    groups.innerHTML = renderGroupsSection();
+    const total = sortedPlayers(draft.cat).length;
+    const cnt = root.querySelector('.ps-presents-count');
+    if (cnt) cnt.textContent = `${draft.presentPids.length}/${total}`;
+    const info = root.querySelector('.modal-footer .ps-info');
+    if (info) info.textContent = `${draft.presentPids.length} présent${draft.presentPids.length > 1 ? 's' : ''} · ${draft.principes.length} principe${draft.principes.length > 1 ? 's' : ''} FFF`;
+    attachDnD();
+    return true;
+  }
+
+  /* ── v8.65.0 : recherche joueur par nom ─────────────── */
+  function normName(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); }
+  // Tous les mots tapés doivent apparaître (prénom/nom dans n'importe quel ordre).
+  function matchPlayer(pid, label, q) {
+    const hay = normName(label + ' ' + pid);
+    return normName(q).split(' ').filter(Boolean).every(w => hay.includes(w));
+  }
+  function visiblePlayerRows() {
+    return [...document.querySelectorAll('#pre-seance-root .ps-player-row')].filter(r => !r.hidden);
+  }
+  // Masque/affiche les lignes sans re-render (le champ garde le focus pendant la frappe).
+  function applyPlayerSearch() {
+    const words = normName(playerSearch).split(' ').filter(Boolean);
+    const rows = document.querySelectorAll('#pre-seance-root .ps-player-row');
+    rows.forEach(r => { const hay = r.dataset.search || ''; r.hidden = !words.every(w => hay.includes(w)); });
+    const list = document.querySelector('#pre-seance-root .ps-players-fast-list');
+    let empty = list?.querySelector('.ps-search-empty');
+    const none = rows.length && !visiblePlayerRows().length;
+    if (none && list && !empty) list.insertAdjacentHTML('beforeend', '<div class="ps-pool-empty ps-search-empty">Aucun joueur ne correspond.</div>');
+    if (!none && empty) empty.remove();
+  }
+  // Entrée dans la recherche : s'il reste un seul joueur, on le coche présent et on vide le champ.
+  function onPlayerSearchEnter() {
+    const rows = visiblePlayerRows();
+    if (rows.length !== 1 || !draft) return false;
+    const pid = rows[0].querySelector('[data-pid]')?.dataset.pid;
+    if (!pid) return false;
+    const wasPresent = draft.presentPids.includes(pid);
+    if (!wasPresent) togglePresent(pid); // marque présent (+ pool) et re-render
+    playerSearch = '';
     renderEditor();
+    const inp = document.querySelector('#pre-seance-root .ps-player-search');
+    inp?.focus();
+    toast(wasPresent ? `✓ ${playerLabel(pid, draft.cat)} déjà présent` : `✓ ${playerLabel(pid, draft.cat)} présent`);
+    return true;
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.target?.dataset?.preAction !== 'player-search') return;
+      e.preventDefault();
+      onPlayerSearchEnter();
+    });
   }
 
   // v8.37.1 : helper pour trouver l'équipe/groupe d'un joueur (ou null si non assigné)
@@ -403,8 +529,7 @@
       removePlayerFromAll(pid);
       g.teams[ti].push(pid);
     }
-    persistDraft();
-    renderEditor();
+    if (!refreshPresence(pid)) renderEditor();
   }
 
   // v8.37.0 : activer / désactiver une équipe pour le mode clic-rapide
@@ -656,10 +781,14 @@
   // v8.44.0 : picker d'exercice depuis la bibliothèque
   let exPickerOpen = false;
   let exPickerSearch = '';
+  let exPickerProc = '';   // v8.65.0 : filtre procédé ('' = tous)
+  let exPickerTheme = '';  // v8.65.0 : filtre thème ('p:5' principe FFF · 't:tag')
 
   function openExPicker() {
     exPickerOpen = true;
     exPickerSearch = '';
+    exPickerProc = '';
+    exPickerTheme = '';
     renderExPicker();
   }
 
@@ -704,12 +833,81 @@
       el.innerHTML = '<div class="modal-overlay" data-pre-action="close-ex-picker"><div class="modal-box" style="max-width:400px"><div class="modal-head"><h3>Bibliothèque indisponible</h3></div><p style="padding:20px">Le module bibliothèque n\'est pas chargé.</p></div></div>';
       return;
     }
-
     const cat = draft?.cat;
-    const all = lib.getAll({ cat, search: exPickerSearch });
+    const catAll = lib.getAll({ cat });
+    const procs = lib.PROCEDES || [];
+    const themes = lib.themeOptions ? lib.themeOptions(catAll) : [];
+    const procCount = k => catAll.filter(e => lib.procedeOf(e) === k).length;
+    const pr = window.FFF_PRINCIPLES || [];
 
-    const sugg = exPickerSearch ? [] : draftSuggestions();
-    const suggHtml = exPickerSearch || !all.length ? '' : sugg.length ? `
+    el.innerHTML = `
+      <div class="modal-overlay" data-pre-action="close-ex-picker-backdrop">
+        <div class="modal-box" style="max-width:640px;max-height:86vh;display:flex;flex-direction:column"
+             data-pre-action="noop">
+          <div class="modal-head">
+            <div>
+              <div class="card-kicker">Bibliothèque</div>
+              <h3>📚 Choisis un exercice</h3>
+            </div>
+            <button class="modal-close" type="button" data-pre-action="close-ex-picker">×</button>
+          </div>
+          <div class="ex-pick-filters">
+            <input type="search" class="ex-search" placeholder="🔍 Rechercher (titre, consigne, thème)…"
+                   value="${h(exPickerSearch)}" data-pre-action="ex-picker-search" autocomplete="off">
+            <div class="ex-pick-procs" role="group" aria-label="Procédé">
+              <button type="button" class="ex-pick-chip ${exPickerProc ? '' : 'on'}" data-pre-action="ex-picker-proc" data-val="">Tous</button>
+              ${procs.map(p => {
+                const n = procCount(p.key);
+                return `<button type="button" class="ex-pick-chip ${exPickerProc === p.key ? 'on' : ''}" ${n ? '' : 'disabled'}
+                          data-pre-action="ex-picker-proc" data-val="${p.key}">${p.icon} ${h(p.label)} <small>${n}</small></button>`;
+              }).join('')}
+            </div>
+            <select class="ex-pick-theme" data-pre-action="ex-picker-theme" aria-label="Thème">
+              <option value="">🎯 Tous les thèmes</option>
+              <optgroup label="Principes FFF">
+                ${pr.map(p => `<option value="p:${p.num}" ${exPickerTheme === 'p:' + p.num ? 'selected' : ''}>#${p.num} ${h(p.label)}</option>`).join('')}
+              </optgroup>
+              ${themes.length ? `<optgroup label="Thèmes">
+                ${themes.map(o => `<option value="t:${h(o.key)}" ${exPickerTheme === 't:' + o.key ? 'selected' : ''}>${h(o.label)} (${o.count})</option>`).join('')}
+              </optgroup>` : ''}
+            </select>
+          </div>
+          <div style="flex:1;overflow-y:auto" id="ex-pick-results">${exPickerResultsHtml()}</div>
+          <div class="modal-footer">
+            <span class="ps-info" id="ex-pick-count"></span>
+            <button class="btn btn-ghost" type="button" data-pre-action="close-ex-picker">Annuler</button>
+          </div>
+        </div>
+      </div>`;
+    updateExPickerCount();
+  }
+
+  function exPickerFiltered() {
+    const lib = window.ExercisesLibrary;
+    const all = lib.getAll({ cat: draft?.cat, search: exPickerSearch });
+    return lib.filterExercises ? lib.filterExercises(all, { procede: exPickerProc, theme: exPickerTheme }) : all;
+  }
+  function updateExPickerCount() {
+    const c = document.getElementById('ex-pick-count');
+    if (!c) return;
+    const n = exPickerFiltered().length;
+    const cat = draft?.cat;
+    c.textContent = `${n} exo${n > 1 ? 's' : ''} ${cat ? '(' + ((window.CAT_LABELS?.[cat] || cat).toUpperCase()) + ')' : ''}`;
+  }
+  // Recherche : on ne remplace que la liste → le champ garde le focus pendant la frappe.
+  function refreshExPickerResults() {
+    const box = document.getElementById('ex-pick-results');
+    if (!box) return renderExPicker();
+    box.innerHTML = exPickerResultsHtml();
+    updateExPickerCount();
+  }
+
+  function exPickerResultsHtml() {
+    const lib = window.ExercisesLibrary;
+    const all = exPickerFiltered();
+    const filtering = !!(exPickerSearch || exPickerProc || exPickerTheme);
+    const sugg = filtering ? [] : draftSuggestions();
+    const suggHtml = filtering || !all.length ? '' : sugg.length ? `
       <div class="ex-sugg">
         <div class="ex-sugg-head">💡 Suggérés pour aujourd'hui
           <small>d'après les principes cochés, le cycle en cours et les prioritaires peu travaillés</small></div>
@@ -728,51 +926,31 @@
       <div class="ex-sugg-all">Toute la bibliothèque</div>`
     : `<p class="ex-sugg-empty">💡 Pas de suggestion : coche les principes du jour (ou définis un cycle dans le Plan de saison) et renseigne les principes FFF de tes exos.</p>`;
 
-    const items = all.length === 0 ? `
-      <div style="padding:30px 20px;text-align:center;color:#64748b">
-        ${exPickerSearch
-          ? 'Aucun exo ne correspond à cette recherche.'
+    if (!all.length) {
+      return `<div style="padding:30px 20px;text-align:center;color:#64748b">
+        ${filtering
+          ? 'Aucun exo ne correspond à ces filtres.' + (exPickerProc || exPickerTheme ? '<br><br><button class="btn btn-ghost" type="button" data-pre-action="ex-picker-reset">Effacer les filtres</button>' : '')
           : 'Aucun exercice en bibliothèque pour cette catégorie.<br><br>Ajoute-en depuis le menu ⋯ → 📚 Bibliothèque.'}
-      </div>
-    ` : `
+      </div>`;
+    }
+    return suggHtml + `
       <div class="ex-picker-list">
         ${all.map(ex => `
           <button type="button" class="ex-picker-item"
                   data-pre-action="ex-picker-select" data-id="${h(ex.id)}">
             <div class="ex-picker-item-head">
+              ${ex.photo ? `<img class="ex-picker-thumb" src="${ex.photo}" alt="">` : ''}
               <strong>${h(ex.title)}</strong>
               <span class="ex-picker-item-duree">${ex.duree || '—'}'</span>
             </div>
-            ${ex.theme ? `<div class="ex-picker-item-theme">🎯 ${h(ex.theme)}</div>` : ''}
+            <div class="ex-picker-item-meta">
+              ${lib.procedeBadge ? lib.procedeBadge(ex) : ''}
+              ${(ex.principes || []).map(n => `<span class="ex-picker-pr" title="${h(principleLabelOf(n))}">#${n}</span>`).join('')}
+              ${ex.theme ? `<span class="ex-picker-item-theme">${h(ex.theme)}</span>` : ''}
+            </div>
             ${ex.consigne ? `<div class="ex-picker-item-consigne">${h(ex.consigne.slice(0, 120))}${ex.consigne.length > 120 ? '…' : ''}</div>` : ''}
           </button>
         `).join('')}
-      </div>`;
-
-    el.innerHTML = `
-      <div class="modal-overlay" data-pre-action="close-ex-picker-backdrop">
-        <div class="modal-box" style="max-width:600px;max-height:80vh;display:flex;flex-direction:column"
-             data-pre-action="noop">
-          <div class="modal-head">
-            <div>
-              <div class="card-kicker">Bibliothèque</div>
-              <h3>📚 Choisis un exercice</h3>
-            </div>
-            <button class="modal-close" type="button" data-pre-action="close-ex-picker">×</button>
-          </div>
-          <div style="padding:14px 20px;border-bottom:1px solid #e2e8f0">
-            <input type="search" class="ex-search" placeholder="🔍 Rechercher…"
-                   value="${h(exPickerSearch)}" data-pre-action="ex-picker-search" autocomplete="off">
-          </div>
-          <div style="flex:1;overflow-y:auto">
-            ${suggHtml}
-            ${items}
-          </div>
-          <div class="modal-footer">
-            <span class="ps-info">${all.length} exo${all.length > 1 ? 's' : ''} ${cat ? '(' + ((window.CAT_LABELS?.[cat] || cat).toUpperCase()) + ')' : ''}</span>
-            <button class="btn btn-ghost" type="button" data-pre-action="close-ex-picker">Annuler</button>
-          </div>
-        </div>
       </div>`;
   }
 
@@ -825,6 +1003,7 @@
 
     // Sauvegarder position de scroll avant re-render (sinon retour tout en haut à chaque clic)
     const prevScroll = root.querySelector('.ps-scroll')?.scrollTop || 0;
+    const prevListScroll = root.querySelector('.ps-players-fast-list')?.scrollTop || 0;
 
     const cat = draft.cat;
     const catLbl = (window.CAT_LABELS?.[cat] || cat).toUpperCase();
@@ -973,6 +1152,15 @@
                   <button class="ps-btn" type="button" data-pre-action="none-presents">Tout décocher</button>
                 </div>
               </div>
+              <div class="ps-presents-tools">
+                <input type="search" class="ps-player-search" placeholder="🔍 Chercher un joueur (Entrée = le cocher)"
+                       value="${h(playerSearch)}" data-pre-action="player-search" autocomplete="off" enterkeyhint="done">
+                <div class="ps-presence-view" role="group" aria-label="Afficher">
+                  ${[['', 'Tous'], ['present', '✓ Présents'], ['absent', '○ Absents']].map(([k, l]) =>
+                    `<button type="button" class="ps-team-chip ${presenceView === k ? 'on' : ''}" data-pre-action="presence-view" data-val="${k}">${l}</button>`).join('')}
+                </div>
+              </div>
+              <p class="ps-hint ps-presents-hint">Touche le nom d'un joueur pour le marquer présent / absent. Le menu à droite le place dans un groupe.</p>
               ${(() => {
                 const teams = (window.CLUB_DATA?.categories?.[draft.cat]?.teams) || [];
                 if (!teams.length) return '';
@@ -991,51 +1179,16 @@
               <div class="ps-players-fast-list">
                 ${(() => {
                   const all = sortedPlayers(draft.cat);
-                  const filtered = teamFilter === '' ? all
+                  const byTeam = teamFilter === '' ? all
                     : teamFilter === '__none__' ? all.filter(pid => !playerTeam(pid, draft.cat))
                     : all.filter(pid => playerTeam(pid, draft.cat) === teamFilter);
+                  const filtered = byTeam.filter(pid => presenceView === ''
+                    || (presenceView === 'present') === draft.presentPids.includes(pid));
                   if (!filtered.length) {
                     return `<div class="ps-pool-empty">Aucun joueur dans ce filtre.</div>`;
                   }
-                  // Build options du dropdown : 1 par (groupe, équipe)
-                  const slotOptions = [];
-                  draft.groupes.forEach((g, gi) => {
-                    [0, 1].forEach(ti => {
-                      slotOptions.push({ gi, ti });
-                    });
-                  });
-                  return filtered.map(pid => {
-                    const present = draft.presentPids.includes(pid);
-                    const slot = present ? findPlayerSlot(pid) : null;
-                    const selectVal = slot ? `g${slot.gi}t${slot.ti}` : (present ? 'pool' : 'nonplace');
-                    let bgStyle = '';
-                    let borderStyle = '';
-                    if (slot) {
-                      const groupC = GROUP_COLORS[slot.gi % GROUP_COLORS.length];
-                      bgStyle = `background:${groupC.soft};`;
-                      borderStyle = `border-left:4px solid ${groupC.bg};`;
-                    } else if (present) {
-                      borderStyle = 'border-left:3px solid #94a3b8;';
-                    }
-                    const absBtnTitle = present ? 'Marquer absent' : 'Marquer présent';
-                    const absBtnIcon = present ? '❌' : '☐';
-                    return `
-                      <div class="ps-player-row ${present ? 'is-present' : ''}" style="${bgStyle}${borderStyle}">
-                        <span class="ps-player-name">${h(playerLabel(pid, draft.cat))}</span>
-                        <select class="ps-player-slot-sel ${slot ? 'sel-g' + slot.gi : ''}"
-                                data-pre-action="set-player-slot" data-pid="${h(pid)}">
-                          <option value="nonplace" ${selectVal === 'nonplace' ? 'selected' : ''}>— Absent</option>
-                          <option value="pool" ${selectVal === 'pool' ? 'selected' : ''}>👥 Présent (pool)</option>
-                          ${slotOptions.map(o => {
-                            const label = `G${o.gi + 1}·${o.ti === 0 ? 'A' : 'B'}`;
-                            const key = `g${o.gi}t${o.ti}`;
-                            return `<option value="${key}" ${selectVal === key ? 'selected' : ''}>${label}</option>`;
-                          }).join('')}
-                        </select>
-                        <button class="ps-player-abs-btn" type="button" title="${absBtnTitle}"
-                                data-pre-action="toggle-present" data-pid="${h(pid)}">${absBtnIcon}</button>
-                      </div>`;
-                  }).join('');
+                  // (la recherche masque les lignes sans re-render : voir applyPlayerSearch)
+                  return filtered.map(renderPlayerRow).join('');
                 })()}
               </div>
             </section>
@@ -1045,11 +1198,7 @@
                  visibles dans la liste principale avec le dropdown correspondant. -->
 
             <!-- Grille des groupes -->
-            <section class="ps-groups-section">
-              <h4>Groupes (${draft.nbGroupes})</h4>
-              <div class="ps-groups-grid ps-groups-grid-${draft.nbGroupes}">
-                ${draft.groupes.map((g, gi) => renderGroupCard(g, gi)).join('')}
-              </div>
+            <section class="ps-groups-section">${renderGroupsSection()}
             </section>
 
           </div>
@@ -1075,6 +1224,8 @@
     // Restaurer la position de scroll (évite le retour en haut à chaque clic)
     const scrollEl = root.querySelector('.ps-scroll');
     if (scrollEl && prevScroll > 0) scrollEl.scrollTop = prevScroll;
+    const listEl = root.querySelector('.ps-players-fast-list');
+    if (listEl && prevListScroll > 0) listEl.scrollTop = prevListScroll;
   }
 
   function renderDraggableChip(pid, source, slotPoste) {
@@ -1169,6 +1320,8 @@
 
     // Sur chaque chip draggable
     root.querySelectorAll('.ps-dnd-chip').forEach(chip => {
+      if (chip.dataset.dndBound) return;
+      chip.dataset.dndBound = '1';
       chip.addEventListener('dragstart', e => {
         draggedPid = chip.dataset.pid;
         e.dataTransfer.effectAllowed = 'move';
@@ -1183,6 +1336,8 @@
 
     // Sur chaque zone de drop
     root.querySelectorAll('[data-drop-zone]').forEach(zone => {
+      if (zone.dataset.dndBound) return;
+      zone.dataset.dndBound = '1';
       zone.addEventListener('dragover', e => {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
@@ -1246,6 +1401,16 @@
     }
     if (a === 'all-presents') { setAllPresents(true); return true; }
     if (a === 'none-presents') { setAllPresents(false); return true; }
+    if (a === 'player-search') {
+      playerSearch = el.value || '';
+      applyPlayerSearch();
+      return true;
+    }
+    if (a === 'presence-view') {
+      presenceView = el.dataset.val || '';
+      renderEditor();
+      return true;
+    }
     if (a === 'filter-team') {
       teamFilter = el.dataset.team || '';
       renderEditor();
@@ -1282,6 +1447,21 @@
     if (a === 'noop') { return true; }
     if (a === 'ex-picker-search') {
       exPickerSearch = el.value || '';
+      refreshExPickerResults();
+      return true;
+    }
+    if (a === 'ex-picker-proc') {
+      exPickerProc = exPickerProc === el.dataset.val ? '' : (el.dataset.val || '');
+      renderExPicker();
+      return true;
+    }
+    if (a === 'ex-picker-theme') {
+      exPickerTheme = el.value || '';
+      refreshExPickerResults();
+      return true;
+    }
+    if (a === 'ex-picker-reset') {
+      exPickerProc = ''; exPickerTheme = '';
       renderExPicker();
       return true;
     }
@@ -1937,6 +2117,6 @@
     `;
   }
 
-  window.PreSeanceModule = { open, close, handleAction, compressDataUrl, compressStoredImages };
+  window.PreSeanceModule = { open, close, handleAction, compressDataUrl, compressStoredImages, matchPlayer };
   if (typeof document !== 'undefined' && !window.__PS_NO_MIGRATION) scheduleImageMigration();
 })();

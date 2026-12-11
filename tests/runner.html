@@ -55,6 +55,8 @@
 <script src="../exercises-pack.js"></script>
 <script src="../exercises-pack-axel.js"></script>
 <script src="../exercises-library.js"></script>
+<script>window.__PS_NO_MIGRATION = true;</script>
+<script src="../pre-seance.js"></script>
 <script src="../sync-supabase.js"></script>
 <script>window.__BACKUP_NO_AUTO = true;</script>
 <script src="../backup.js"></script>
@@ -874,6 +876,53 @@ describe('Pack Mes fiches — contenu et rattachement des séances', () => {
   it('packUsage compte les séances par exo', () => {
     const u = L.packUsage({ sessions: { x: ['a', 'b'], y: ['a'] } });
     expect(u).toEqual({ a: 2, b: 1 });
+  });
+});
+
+// ── Suite 15 : procédé, thèmes, recherche joueur (v8.65.0) ──
+describe('Choix d exo (procédé / thème) et recherche de joueur', () => {
+  const L = window.ExercisesLibrary;
+  const P = window.PreSeanceModule;
+
+  it('procedeOf : champ explicite prioritaire, sinon thème puis titre, 1er mot-clé gagnant', () => {
+    expect(L.procedeOf({ procede: 'jeu', theme: 'Exercice' })).toBe('jeu');
+    expect(L.procedeOf({ theme: 'Situation / Jeu · 1-2-4-1' })).toBe('situation');
+    expect(L.procedeOf({ theme: 'Échauffement · conservation' })).toBe('echauffement');
+    expect(L.procedeOf({ theme: 'Jeu réduit' })).toBe('jeu');
+    expect(L.procedeOf({ theme: '', title: 'Circuit : joueur lancé' })).toBe('exercice');
+    expect(L.procedeOf({ theme: 'Conservation collective' })).toBe('jeu');
+    expect(L.procedeOf({ title: 'Truc' })).toBe('');
+  });
+
+  it('tous les exos des packs ont un procédé déduit', () => {
+    const all = window.EXERCISES_PACK.exercises.concat(window.EXERCISES_PACK_AXEL.exercises);
+    const none = all.filter(e => !L.procedeOf(e)).map(e => e.id);
+    expect(none).toEqual([]);
+  });
+
+  it('filterExercises : procédé + principe ou tag', () => {
+    const list = [
+      { id: 'a', theme: 'Jeu', principes: [5], tags: ['pressing'] },
+      { id: 'b', theme: 'Exercice', principes: [5, 2], tags: [] },
+      { id: 'c', theme: 'Situation', principes: [1], tags: ['pressing'] },
+    ];
+    expect(L.filterExercises(list, { procede: 'jeu' }).map(e => e.id)).toEqual(['a']);
+    expect(L.filterExercises(list, { theme: 'p:5' }).map(e => e.id)).toEqual(['a', 'b']);
+    expect(L.filterExercises(list, { theme: 't:pressing', procede: 'situation' }).map(e => e.id)).toEqual(['c']);
+    expect(L.filterExercises(list, {}).length).toBe(3);
+  });
+
+  it('themeOptions : tags par fréquence, sans pack / mes-fiches', () => {
+    const o = L.themeOptions([{ tags: ['pack', 'zones', 'appui-remise'] }, { tags: ['mes-fiches', 'zones'] }]);
+    expect(o.map(x => x.key)).toEqual(['zones', 'appui-remise']);
+    expect(o[1].label).toBe('Appui remise');
+  });
+
+  it('matchPlayer : sans accents, mots dans n importe quel ordre', () => {
+    expect(P.matchPlayer('ALLAIN Enzo', 'Enzo ALLAIN', 'enzo')).toBe(true);
+    expect(P.matchPlayer('ALLAIN Enzo', 'Enzo ALLAIN', 'allain enz')).toBe(true);
+    expect(P.matchPlayer('LÉOTÉ Sacha', 'Sacha LÉOTÉ', 'leote')).toBe(true);
+    expect(P.matchPlayer('ALLAIN Enzo', 'Enzo ALLAIN', 'tom')).toBe(false);
   });
 });
 

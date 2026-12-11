@@ -12367,3 +12367,52 @@ div.more-menu-label { display: block; padding: 4px 12px 2px; }
 .bk-row-main { min-width: 0; font-size: 14px; }
 .bk-row-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .bk-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 10px; background: #fef3c7; color: #92400e; font-size: 11px; font-weight: 700; }
+
+/* v8.65.0 — Choix d'exo : filtres procédé / thème */
+.ex-pick-filters { padding: 12px 20px; border-bottom: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 8px; }
+.ex-pick-procs { display: flex; flex-wrap: wrap; gap: 6px; }
+.ex-pick-chip { font: inherit; font-size: 13px; font-weight: 600; padding: 6px 11px; border-radius: 16px; border: 1px solid #cbd5e1; background: #fff; color: #334155; cursor: pointer; }
+.ex-pick-chip small { font-weight: 700; opacity: .6; margin-left: 2px; }
+.ex-pick-chip.on { background: #185fa5; border-color: #185fa5; color: #fff; }
+.ex-pick-chip:disabled { opacity: .4; cursor: default; }
+.ex-pick-theme { font: inherit; font-size: 13px; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; max-width: 100%; }
+.ex-picker-item-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-bottom: 4px; font-size: 12px; }
+.ex-picker-pr { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 8px; background: #eff6ff; color: #1e40af; }
+.ex-picker-thumb { width: 44px; height: 34px; object-fit: cover; border-radius: 4px; flex-shrink: 0; }
+.ex-picker-item-head strong { flex: 1; }
+.ex-proc-badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 8px; background: #f1f5f9; color: #334155; white-space: nowrap; }
+.ex-proc-echauffement { background: #ffedd5; color: #9a3412; }
+.ex-proc-exercice { background: #e0f2fe; color: #075985; }
+.ex-proc-situation { background: #ede9fe; color: #5b21b6; }
+.ex-proc-jeu { background: #dcfce7; color: #166534; }
+
+/* v8.65.0 — Présents : recherche + nom cliquable */
+.ps-presents-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 4px; }
+.ps-player-search { flex: 1 1 220px; font: inherit; font-size: 15px; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 10px; }
+.ps-presence-view { display: flex; gap: 4px; flex-wrap: wrap; }
+.ps-presents-hint { margin: 2px 0 6px; font-size: 12px; }
+.ps-player-row { grid-template-columns: 1fr 150px; }
+.ps-player-row[hidden] { display: none; }
+.ps-player-toggle { display: flex; align-items: center; gap: 10px; min-height: 40px; width: 100%; background: none; border: 0; padding: 2px 0; font: inherit; text-align: left; cursor: pointer; color: #64748b; }
+.ps-player-check { width: 24px; height: 24px; flex-shrink: 0; border-radius: 7px; border: 2px solid #cbd5e1; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; color: #fff; background: #fff; }
+.ps-player-row.is-present .ps-player-toggle { color: #0f172a; font-weight: 600; }
+.ps-player-row.is-present .ps-player-check { background: #16a34a; border-color: #16a34a; }
+.ps-player-row:not(.is-present) { opacity: .8; }
+.ps-player-row { grid-template-columns: minmax(0, 1fr) 150px; }
+.ps-player-toggle { min-width: 0; }
+.ps-player-toggle .ps-player-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+@media (max-width: 600px) {
+  .ps-player-row { grid-template-columns: minmax(0, 1fr) 108px; gap: 6px; padding: 6px 8px; }
+  .ps-player-slot-sel { width: 108px; min-width: 0; font-size: 12px; padding-left: 6px; padding-right: 4px; }
+}
+@media (max-width: 600px) {
+  .ps-player-row { grid-template-columns: minmax(0, 1fr) 92px; }
+  .ps-player-slot-sel { width: 92px; }
+  .ps-player-toggle { gap: 8px; }
+  .ps-player-toggle .ps-player-name { white-space: normal; line-height: 1.2; word-break: break-word; }
+  .ps-players-fast-list { padding: 4px; }
+}
+/* v8.65.0 — Présents : 2 joueurs par ligne (ou plus) dès que la largeur le permet */
+.ps-players-fast-list { grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); align-content: start; }
+.ps-player-row { padding: 4px 10px; }
+.ps-player-toggle { min-height: 36px; }

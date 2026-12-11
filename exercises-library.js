@@ -44,15 +44,71 @@
     return 'ex_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
   }
 
+  /* ── v8.65.0 : procédé (échauffement / exercice / situation / jeu) + thèmes ── */
+
+  const PROCEDES = [
+    { key: 'echauffement', label: 'Échauffement', icon: '🔥' },
+    { key: 'exercice',     label: 'Exercice',     icon: '🎯' },
+    { key: 'situation',    label: 'Situation',    icon: '🧩' },
+    { key: 'jeu',          label: 'Jeu',          icon: '⚽' },
+  ];
+  const PROC_WORDS = [
+    ['echauffement', /echauffement/],
+    ['situation', /situation|duel|\b1c1\b/],
+    ['exercice', /exercice|circuit|technique|motricite|jonglerie/],
+    ['jeu', /\bjeux?\b|match|rondo|toro|conservation|opposition/],
+  ];
+  const HIDDEN_TAGS = new Set(['pack', 'mes-fiches']);
+
+  function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+
+  // Procédé d'un exo : champ procede s'il est renseigné, sinon déduit du thème puis du titre
+  // (le mot-clé qui apparaît en premier gagne : « Situation / Jeu » → situation).
+  function procedeOf(ex) {
+    if (!ex) return '';
+    if (PROCEDES.some(p => p.key === ex.procede)) return ex.procede;
+    for (const src of [ex.theme, ex.title]) {
+      const s = norm(src);
+      let best = '', at = Infinity;
+      PROC_WORDS.forEach(([k, re]) => { const m = s.match(re); if (m && m.index < at) { at = m.index; best = k; } });
+      if (best) return best;
+    }
+    return '';
+  }
+
+  // Thèmes = tags des exos (hors tags techniques), triés par fréquence.
+  function themeOptions(list) {
+    const n = {};
+    (list || []).forEach(e => (e.tags || []).forEach(tg => { if (tg && !HIDDEN_TAGS.has(tg)) n[tg] = (n[tg] || 0) + 1; }));
+    return Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b))
+      .map(key => ({ key, count: n[key], label: (key.charAt(0).toUpperCase() + key.slice(1)).replace(/-/g, ' ') }));
+  }
+
+  // Filtre : procede = clé PROCEDES ('' = tous) ; theme = 'p:5' (principe FFF) ou 't:conservation' (tag).
+  function filterExercises(list, { procede, theme } = {}) {
+    let out = (list || []).slice();
+    if (procede) out = out.filter(e => procedeOf(e) === procede);
+    if (theme && theme.startsWith('p:')) {
+      const n = Number(theme.slice(2));
+      out = out.filter(e => (e.principes || []).map(Number).includes(n));
+    } else if (theme && theme.startsWith('t:')) {
+      const tg = theme.slice(2);
+      out = out.filter(e => (e.tags || []).includes(tg));
+    }
+    return out;
+  }
+
   function getAll({ cat, tag, search } = {}) {
     let all = getStore().slice();
     if (cat) all = all.filter(e => Array.isArray(e.cat) && e.cat.includes(cat));
     if (tag) all = all.filter(e => Array.isArray(e.tags) && e.tags.includes(tag));
     if (search) {
       const q = search.toLowerCase();
-      all = all.filter(e => (e.title || '').toLowerCase().includes(q)
-                         || (e.theme || '').toLowerCase().includes(q)
-                         || (e.consigne || '').toLowerCase().includes(q));
+      const qn = norm(q);
+      all = all.filter(e => norm(e.title).includes(qn)
+                         || norm(e.theme).includes(qn)
+                         || norm(e.consigne).includes(qn)
+                         || (e.tags || []).some(tg => norm(tg).includes(qn)));
     }
     return all.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   }
@@ -68,6 +124,7 @@
       title: String(data.title || '').trim() || 'Exercice sans titre',
       cat: Array.isArray(data.cat) ? data.cat : (data.cat ? [data.cat] : [state().cat]),
       theme: String(data.theme || '').trim(),
+      procede: PROCEDES.some(p => p.key === data.procede) ? data.procede : procedeOf(data),
       principes: Array.isArray(data.principes) ? data.principes : [],
       duree: Number(data.duree) || 20,
       consigne: String(data.consigne || '').trim(),
@@ -317,6 +374,11 @@
     `;
   }
 
+  function procedeBadge(ex) {
+    const p = PROCEDES.find(x => x.key === procedeOf(ex));
+    return p ? `<span class="ex-proc-badge ex-proc-${p.key}">${p.icon} ${h(p.label)}</span>` : '';
+  }
+
   function renderExerciseCard(ex) {
     const catBadges = (ex.cat || []).map(c =>
       `<span class="ex-card-cat-badge">${h((window.CAT_LABELS?.[c] || c).toUpperCase())}</span>`
@@ -337,6 +399,7 @@
           </div>
           <div class="ex-card-meta">
             ${catBadges}
+            ${procedeBadge(ex)}
             ${ex.theme ? `<span class="ex-card-theme">🎯 ${h(ex.theme)}</span>` : ''}
           </div>
           ${ex.consigne ? `<div class="ex-card-consigne">${h(ex.consigne.slice(0, 120))}${ex.consigne.length > 120 ? '…' : ''}</div>` : ''}
@@ -366,6 +429,17 @@
             <label>Titre *</label>
             <input type="text" class="ex-input" value="${h(d.title || '')}"
                    data-ex-action="set-draft" data-field="title" placeholder="Ex: Toro 5v2 en carré">
+          </div>
+
+          <div class="ex-form-row ex-form-row-full">
+            <label>Procédé</label>
+            <div class="ex-cat-pickers">
+              ${PROCEDES.map(p => {
+                const on = (d.procede || procedeOf(d)) === p.key;
+                return `<button class="ex-cat-picker ${on ? 'on' : ''}" type="button"
+                                data-ex-action="set-procede" data-val="${p.key}">${p.icon} ${h(p.label)}</button>`;
+              }).join('')}
+            </div>
           </div>
 
           <div class="ex-form-row">
@@ -646,6 +720,12 @@
       modal.draft[field] = el.type === 'number' ? Number(el.value) : el.value;
       return true;
     }
+    if (a === 'set-procede') {
+      if (!modal.draft) modal.draft = {};
+      modal.draft.procede = el.dataset.val;
+      render();
+      return true;
+    }
     if (a === 'toggle-cat') {
       if (!modal.draft) modal.draft = {};
       if (!Array.isArray(modal.draft.cat)) modal.draft.cat = [];
@@ -722,6 +802,7 @@
         createExercise(modal.draft);
         toast('✅ Exercice créé');
       } else if (modal.mode === 'edit' && modal.currentId) {
+        if (!modal.draft.procede) modal.draft.procede = procedeOf(modal.draft);
         updateExercise(modal.currentId, modal.draft);
         toast('✅ Exercice modifié');
       }
@@ -784,6 +865,7 @@ Ils sont reliés aux principes FFF et restent modifiables ou supprimables comme 
     open, close, handleAction,
     getAll, getById, createExercise, updateExercise, deleteExercise, markAsUsed,
     packMissing, importPack, linkPackSessions, packUsage,
+    PROCEDES, procedeOf, themeOptions, filterExercises, procedeBadge,
   };
 
   // Hooks globaux
