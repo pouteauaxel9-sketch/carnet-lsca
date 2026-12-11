@@ -211,6 +211,8 @@
 
         ${renderStrugglingSummary(sessions, dates)}
 
+        ${renderPrinciplesCatchup(cat, sessions, dates)}
+
         <section class="sh-section-block">
           <h3 class="sh-section-title">📝 Séances ${showAll ? `(${dates.length})` : `— 5 dernières`}</h3>
           <div class="sh-list">
@@ -230,6 +232,79 @@
 
         ${renderCategoryJuggleStats(cat)}
       </div>`;
+  }
+
+  /* ── v8.62.0 : principes travaillés (saisie rapide + rattrapage) ── */
+
+  function spMod() { return window.SeasonPlanModule?.principleState ? window.SeasonPlanModule : null; }
+  function exById(id) { return window.ExercisesLibrary?.getById?.(id) || null; }
+  function fffPrinciples() { return window.FFF_PRINCIPLES || []; }
+  function principleCount(s) { const m = spMod(); return m ? m.sessionPrinciples(s || {}, exById).size : 0; }
+
+  function renderPrincipleChips(cat, date, s, compact) {
+    const { selected, locked } = spMod().principleState(s, exById);
+    return fffPrinciples().map(p => {
+      const label = compact ? '#' + p.num : '#' + p.num + ' ' + (p.label || '');
+      const prio = p.priority?.[cat] === 'prioritaire';
+      if (locked.has(p.num)) {
+        return `<span class="sh-pr-chip on locked" title="${h(p.label)} — apporté par un exo ou un objectif">🔒 ${h(label)}</span>`;
+      }
+      const on = selected.has(p.num);
+      return `<button type="button" class="sh-pr-chip ${on ? 'on' : ''} ${prio ? 'prio' : ''}" aria-pressed="${on}"
+                title="${h(p.label)}${prio ? ' (prioritaire)' : ''}"
+                data-history-action="toggle-session-principe" data-date="${h(date)}" data-num="${p.num}">${on ? '✓ ' : ''}${h(label)}</button>`;
+    }).join('');
+  }
+
+  function renderPrinciplesSection(cat, date, s) {
+    if (!spMod() || !fffPrinciples().length) return '';
+    const n = principleCount(s);
+    return `
+      <section class="sh-section sh-pr-section">
+        <div class="sh-section-title-row">
+          <h3>🎯 Principes travaillés ${n ? `<span class="sh-bilan-tag">${n}</span>` : '<span class="sh-bilan-tag sh-bilan-tag-todo">à renseigner</span>'}</h3>
+        </div>
+        <p class="sh-pr-help">Touche les principes vraiment travaillés : ils alimentent le suivi Pédagogie et l'onglet Principes de la fiche joueur. 🔒 = déjà apporté par un exo ou un objectif.</p>
+        <div class="sh-pr-chips">${renderPrincipleChips(cat, date, s, false)}</div>
+      </section>`;
+  }
+
+  // Séances passées de la saison sans aucun principe (les dates touchées pendant
+  // le rattrapage restent affichées pour pouvoir en cocher plusieurs).
+  function catchupDates(sessions, dates) {
+    const today = new Date().toISOString().slice(0, 10);
+    const b = window.SeasonPlanModule?.seasonBounds?.(state().season) || {};
+    const keep = state().historyCatchupKeep || {};
+    return dates.filter(d => d <= today && (!b.start || (d >= b.start && d <= b.end))
+      && (keep[d] || principleCount(sessions[d]) === 0));
+  }
+
+  function renderPrinciplesCatchup(cat, sessions, dates) {
+    if (!spMod() || !fffPrinciples().length) return '';
+    const list = catchupDates(sessions, dates);
+    const todo = list.filter(d => principleCount(sessions[d]) === 0).length;
+    if (!list.length) return '';
+    const open = !!state().historyShowCatchup;
+    const legend = fffPrinciples().map(p => `<span><strong>#${p.num}</strong> ${h(p.label || '')}</span>`).join('');
+    return `
+      <section class="sh-section-block sh-pr-catchup ${todo ? '' : 'is-done'}">
+        <button type="button" class="sh-pr-catchup-head" data-history-action="toggle-principes-catchup" aria-expanded="${open}">
+          <span>🎯 ${todo
+            ? `<strong>${todo}</strong> séance${todo > 1 ? 's' : ''} sans principe renseigné`
+            : '✓ Toutes les séances ont leurs principes'}</span>
+          <span class="sh-pr-catchup-cta">${open ? '▲ Fermer' : '▼ Rattraper'}</span>
+        </button>
+        ${open ? `
+          <p class="sh-pr-help">Pour chaque séance, touche les principes travaillés. Sans ça, elle ne compte pas dans le suivi des principes.</p>
+          <div class="sh-pr-legend">${legend}</div>
+          <div class="sh-pr-catchup-list">
+            ${list.map(d => `
+              <div class="sh-pr-catchup-row">
+                <button type="button" class="sh-pr-date" data-history-action="open-detail" data-date="${h(d)}" title="Ouvrir la séance">${h(formatShortDate(d))}</button>
+                <div class="sh-pr-chips compact">${renderPrincipleChips(cat, d, sessions[d], true)}</div>
+              </div>`).join('')}
+          </div>` : ''}
+      </section>`;
   }
 
   /* ── Courbe évolution de mes ressentis (pliable, discret) ── */
@@ -335,6 +410,7 @@
           <div class="sh-row-day">${h(formatShortDate(date))}</div>
           <div class="sh-row-full">${h(formatDate(date))}</div>
           ${bilanBadge}
+          ${spMod() && principleCount(s) === 0 ? '<span class="sh-bilan-badge sh-pr-badge-todo" title="Aucun principe renseigné">🎯 ?</span>' : ''}
         </div>
         <div class="sh-row-stats">
           <div class="sh-row-stat"><strong>${nbPresents}</strong><span>👥 Présents</span></div>
@@ -741,6 +817,8 @@
         ${renderPreparationSection(cat, date, s)}
 
         ${renderBilanSection(cat, date, s)}
+
+        ${renderPrinciplesSection(cat, date, s)}
 
         ${renderPresentsSection(cat, date, s, editPresent)}
 
@@ -1176,6 +1254,25 @@
       s.bilan[field] = el.value || '';
       s.bilan.filledAt = new Date().toISOString();
       saveSessions(store);
+      return true;
+    }
+
+    // ── v8.62.0 : principes travaillés
+    if (action === 'toggle-principes-catchup') {
+      state().historyShowCatchup = !state().historyShowCatchup;
+      if (!state().historyShowCatchup) state().historyCatchupKeep = {};
+      utils().renderAll?.();
+      return true;
+    }
+    if (action === 'toggle-session-principe') {
+      const date = el.dataset.date || state().historySessionDate;
+      const store = loadSessions();
+      const s = store[cat]?.[date];
+      if (!s || !window.SeasonPlanModule?.toggleSessionPrinciple) return true;
+      if (window.SeasonPlanModule.toggleSessionPrinciple(s, el.dataset.num) == null) return true;
+      state().historyCatchupKeep = Object.assign({}, state().historyCatchupKeep, { [date]: true });
+      saveSessions(store);
+      utils().renderAll?.();
       return true;
     }
 

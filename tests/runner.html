@@ -739,6 +739,43 @@ describe('SyncModule.mergeSessionStores — fusion séance par séance', () => {
   });
 });
 
+// ── Suite 12 : saisie rapide des principes (v8.62.0) ──
+describe('SeasonPlanModule.toggleSessionPrinciple / principleState', () => {
+  const SP = window.SeasonPlanModule;
+  const lookup = id => (id === 'exA' ? { principes: [5, 8] } : null);
+
+  it('crée la préparation si absente et coche le principe', () => {
+    const s = { objectives: [] };
+    expect(SP.toggleSessionPrinciple(s, 3)).toBe(true);
+    expect(s.preparation.selectedPrincipleNums).toEqual([3]);
+  });
+
+  it('décoche au 2e appel, trie et ignore les numéros invalides', () => {
+    const s = { preparation: { selectedPrincipleNums: [9, '2'] } };
+    expect(SP.toggleSessionPrinciple(s, 4)).toBe(true);
+    expect(s.preparation.selectedPrincipleNums).toEqual([2, 4, 9]);
+    expect(SP.toggleSessionPrinciple(s, '9')).toBe(false);
+    expect(s.preparation.selectedPrincipleNums).toEqual([2, 4]);
+    expect(SP.toggleSessionPrinciple(s, 12)).toBe(null);
+    expect(s.preparation.selectedPrincipleNums).toEqual([2, 4]);
+  });
+
+  it('garde les autres champs de la préparation', () => {
+    const s = { preparation: { exercises: ['exA'], objectif: 'Conserver' } };
+    SP.toggleSessionPrinciple(s, 1);
+    expect(s.preparation.objectif).toBe('Conserver');
+    expect(s.preparation.exercises).toEqual(['exA']);
+  });
+
+  it('principleState : exos et objectifs = verrouillés, cochés à part', () => {
+    const s = { preparation: { selectedPrincipleNums: [1], exercises: ['exA', 'inconnu'] }, objectives: [{ principleNum: 9 }] };
+    const st = SP.principleState(s, lookup);
+    expect([...st.selected]).toEqual([1]);
+    expect([...st.locked].sort()).toEqual([5, 8, 9]);
+    expect(SP.sessionPrinciples(s, lookup).size).toBe(4);
+  });
+});
+
 // Auto-run au chargement pour voir le résultat tout de suite
 runAll();
 </script>

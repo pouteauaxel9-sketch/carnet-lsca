@@ -123,6 +123,7 @@ J'ai fait un gros audit stratégique récemment. J'ai choisi :
 - v8.59.0 : **pack de 26 exos U11/U13** rédigés pour l'app (`exercises-pack.js`, ids stables `pack1_xx`), importables via « 📦 Pack U11/U13 » dans la Bibliothèque (`ExercisesLibrary.importPack`, idempotent). Pour un pack v2 : nouveaux ids `pack2_xx`, ne jamais réutiliser un id.
 - v8.60.0 : **suivi individuel par principe** — onglet 🎯 Principes dans « Suivi joueur » (fiche joueur) + compteurs vu/équipe dans l'Analyse des groupes (`SeasonPlanModule.playerPrinciples`). Présence = pointage Mode Terrain, sinon fiche, + joueurs placés en groupe ; séance sans pointage ignorée.
 - v8.61.0 : **sync fusionnée par séance** (voir piège n°2).
+- v8.62.0 : **saisie rapide des principes** — Bilans → Séances : bloc « N séances sans principe » (rattrapage en ligne, saison en cours) + section « 🎯 Principes travaillés » sous le bilan d'une séance. Écrit dans `preparation.selectedPrincipleNums` (crée `preparation` si absente) ; principes venant des exos/objectifs affichés 🔒. Helpers `principleState` / `toggleSessionPrinciple` dans season-plan.js (testés).
 
 **Autres TODOs qui traînent :**
 - Audit mobile iPhone (postponé, j'ai pas d'iPhone sous la main)

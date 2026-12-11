@@ -85,6 +85,30 @@
     return nums;
   }
 
+  // v8.62.0 : saisie rapide des principes (Bilans → séance).
+  // selected = cochés à la main ; locked = apportés par les exos / objectifs (non décochables ici).
+  function principleState(s, exLookupFn) {
+    const prep = (s && s.preparation) || {};
+    const selected = new Set();
+    (prep.selectedPrincipleNums || []).forEach(n => { n = validNum(n); if (n) selected.add(n); });
+    const locked = sessionPrinciples({ preparation: { exercises: prep.exercises || [] }, objectives: (s && s.objectives) || [] }, exLookupFn);
+    return { selected, locked };
+  }
+
+  // Coche / décoche un principe dans preparation.selectedPrincipleNums (crée la prépa si absente).
+  // Retourne true si le principe est coché après l'appel, null si numéro invalide.
+  function toggleSessionPrinciple(s, n) {
+    n = validNum(n);
+    if (!n || !s || typeof s !== 'object') return null;
+    if (!s.preparation || typeof s.preparation !== 'object') s.preparation = {};
+    const cur = (Array.isArray(s.preparation.selectedPrincipleNums) ? s.preparation.selectedPrincipleNums : [])
+      .map(validNum).filter(Boolean);
+    const on = !cur.includes(n);
+    const next = on ? cur.concat(n) : cur.filter(x => x !== n);
+    s.preparation.selectedPrincipleNums = [...new Set(next)].sort((a, b) => a - b);
+    return on;
+  }
+
   // Présents d'une séance : pointage Mode Terrain s'il existe, sinon celui de la
   // fiche, + joueurs placés dans les groupes (même règle que l'Analyse des groupes).
   function sessionPresents(s) {
@@ -741,7 +765,8 @@
   window.SeasonPlanModule = {
     open, close, handleAction, getPrinciplesForDate, renderHub,
     aggregate, seasonBounds, seasonOfDate, suggestExercises, suggestForSession,
-    playerPrinciples, renderPlayerPrinciplesWidget };
+    playerPrinciples, renderPlayerPrinciplesWidget,
+    principleState, toggleSessionPrinciple, sessionPrinciples };
 
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-plan-action]');

@@ -12337,3 +12337,22 @@ div.more-menu-label { display: block; padding: 4px 12px 2px; }
 .pp-bar span.ok { background: #22c55e; } .pp-bar span.mid { background: #f59e0b; } .pp-bar span.low { background: #ef4444; }
 .pp-missed { font-size: 11px; color: #64748b; margin-top: 2px; }
 .pp-muted { margin: 10px 0 0; font-size: 12px; color: #64748b; }
+
+/* v8.62.0 — Principes travaillés : saisie rapide + rattrapage (Bilans → séances) */
+.sh-pr-badge-todo { background: #e0e7ff; color: #3730a3; margin-left: 4px; }
+.sh-pr-help { font-size: 12px; color: #64748b; margin: 4px 0 10px; }
+.sh-pr-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sh-pr-chip { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 11px; min-height: 36px; border-radius: 18px; border: 1px solid #cbd5e1; background: #fff; color: #334155; cursor: pointer; }
+.sh-pr-chip.prio { border-color: #86efac; }
+.sh-pr-chip.on { background: #185fa5; border-color: #185fa5; color: #fff; }
+.sh-pr-chip.locked { background: #e2e8f0; border-color: #e2e8f0; color: #475569; cursor: default; }
+.sh-pr-chips.compact { gap: 4px; }
+.sh-pr-chips.compact .sh-pr-chip { font-size: 12px; padding: 4px 9px; min-height: 32px; min-width: 40px; }
+.sh-pr-catchup { border: 1px solid #c7d2fe; background: #eef2ff; border-radius: 12px; padding: 10px 12px; }
+.sh-pr-catchup.is-done { border-color: #bbf7d0; background: #f0fdf4; }
+.sh-pr-catchup-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; background: none; border: 0; padding: 4px 0; font: inherit; font-size: 14px; color: #1e293b; cursor: pointer; text-align: left; }
+.sh-pr-catchup-cta { font-size: 12px; font-weight: 700; color: #3730a3; white-space: nowrap; }
+.sh-pr-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: #475569; margin-bottom: 10px; }
+.sh-pr-catchup-list { display: flex; flex-direction: column; gap: 8px; }
+.sh-pr-catchup-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #fff; border-radius: 10px; padding: 6px 8px; }
+.sh-pr-date { font: inherit; font-size: 12px; font-weight: 700; min-width: 64px; background: none; border: 0; color: #185fa5; text-decoration: underline; cursor: pointer; padding: 4px 0; }
