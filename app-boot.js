@@ -48,7 +48,7 @@ function loadAll() {
 
 // Exposer les utilitaires pour les modules externes
 window.appUtils = {
-  h, q, qq, showToast, schedulePersist, flushPersist,
+  h, q, qq, showToast, schedulePersist, flushPersist, flushPendingPersist,
   renderMain, renderAll, saveAppState,
   buildDashboardFeeds, renderStandingsCard,
 };
@@ -647,6 +647,10 @@ document.addEventListener('change', event => {
     updateProfileField(field, target.value);
   }
 });
+
+// v8.77.0 : ne pas perdre la dernière saisie quand le téléphone se verrouille / l'app se ferme
+window.addEventListener('pagehide', flushPendingPersist);
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushPendingPersist(); });
 
 loadAll();
 migrateRatings1to5();

@@ -156,6 +156,13 @@ function flushPersist(message = 'Modifications enregistrees') {
   updateSaveHints(message, true);
 }
 
+// v8.77.0 : écrit tout de suite une sauvegarde en attente (debounce de SAVE_DELAY).
+// Appelé avant une fusion cloud (sinon le rechargement des données depuis le stockage
+// effacerait la saisie en cours) et quand l'app passe en arrière-plan / se ferme.
+function flushPendingPersist() {
+  if (autosaveTimer) flushPersist();
+}
+
 function updateSaveHints(text, saved = false) {
   qq('.save-hint').forEach(el => {
     el.textContent = text;

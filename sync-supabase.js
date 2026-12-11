@@ -413,6 +413,9 @@
 
   // Intègre un blob distant dans le local. Renvoie { changed, needPush }.
   function mergeRemoteIntoLocal(remoteBlob) {
+    // v8.77.0 : la saisie en attente (debounce 500 ms) doit être dans le stockage AVANT
+    // la fusion, sinon refreshAppAfterMerge() la remplace par la version stockée.
+    try { window.appUtils?.flushPendingPersist?.(); } catch {}
     const meta = loadMeta();
     let changed = false, needPush = false;
     const write = (k, v) => {
@@ -547,6 +550,7 @@
         saveLast({ remoteUpdatedAt: remoteAt });
       }
 
+      try { window.appUtils?.flushPendingPersist?.(); } catch {} // v8.77.0 : envoyer aussi la saisie en cours
       data = collectAllData();
       if (!Object.keys(data).length) return { ok: false, reason: 'no-data' };
       if (window.ImageStore && data[LIVE_KEY]) data[LIVE_KEY] = await window.ImageStore.inlineStore(data[LIVE_KEY]);

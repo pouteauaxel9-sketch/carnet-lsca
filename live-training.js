@@ -100,8 +100,13 @@
 
   function sortedPlayers(cat) {
     const obj = state().data?.[cat] || {};
-    return Object.keys(obj).filter(pid => {
-      const prof = obj[pid].profil;
+    // v8.77.0 : source = l'effectif (JDATA), comme la pré-séance. Avant : toutes les clés
+    // de data[cat] → anciens noms « fantômes » et entrées techniques (_matchNotes) dans la
+    // liste des présents ; une saisie sur un fantôme n'apparaissait pas sur le vrai joueur.
+    const roster = (window.JDATA?.[cat]?.players || []).map(p => p.name);
+    const ids = roster.length ? roster : Object.keys(obj).filter(k => !k.startsWith('_'));
+    return ids.filter(pid => {
+      const prof = obj[pid]?.profil;
       return !prof?.left; // exclure ceux marqués "partis"
     }).sort((a, b) =>
       playerLabel(a).localeCompare(playerLabel(b), 'fr', { sensitivity: 'base' }));
