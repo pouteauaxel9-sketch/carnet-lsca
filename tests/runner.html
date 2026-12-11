@@ -53,6 +53,7 @@
 <script src="../groups-analysis.js"></script>
 <script src="../roster.js"></script>
 <script src="../exercises-pack.js"></script>
+<script src="../exercises-pack-axel.js"></script>
 <script src="../exercises-library.js"></script>
 <script src="../sync-supabase.js"></script>
 <script>window.__BACKUP_NO_AUTO = true;</script>
@@ -828,6 +829,51 @@ describe('BackupModule — formats, résumé, rotation des copies', () => {
   it('signature stable et sensible au contenu', () => {
     expect(B.signature('abc')).toBe(B.signature('abc'));
     expect(B.signature('abc') === B.signature('abd')).toBe(false);
+  });
+});
+
+// ── Suite 14 : pack « Mes fiches » (v8.64.0) ──
+describe('Pack Mes fiches — contenu et rattachement des séances', () => {
+  const P = window.EXERCISES_PACK_AXEL;
+  const L = window.ExercisesLibrary;
+
+  it('32 exos, ids uniques axel_xx, principes 1-9, catégories U11/U13', () => {
+    expect(P.exercises.length).toBe(32);
+    const ids = P.exercises.map(e => e.id);
+    expect(new Set(ids).size).toBe(32);
+    P.exercises.forEach(e => {
+      if (!/^axel_\d\d$/.test(e.id)) throw new Error('id ' + e.id);
+      e.principes.forEach(n => { if (!(n >= 1 && n <= 9)) throw new Error(e.id + ' principe ' + n); });
+      if (!e.cat.length || e.cat.some(c => c !== 'u11' && c !== 'u13')) throw new Error(e.id + ' cat');
+      if (!e.title || !e.consigne) throw new Error(e.id + ' vide');
+    });
+  });
+
+  it('séances du pack : ids connus et catégorie cohérente avec l exo', () => {
+    const byId = Object.fromEntries(P.exercises.map(e => [e.id, e]));
+    Object.entries(P.sessions).forEach(([k, ids]) => {
+      const cat = k.split('|')[0];
+      ids.forEach(id => {
+        if (!byId[id]) throw new Error(k + ' : ' + id + ' inconnu');
+        if (!byId[id].cat.includes(cat)) throw new Error(k + ' : ' + id + ' pas en ' + cat);
+      });
+    });
+  });
+
+  it('linkPackSessions : ajoute sans doublon, crée la prépa, ignore séances absentes et exos non importés', () => {
+    const store = { u11: { d1: { preparation: { exercises: ['a'], objectif: 'x' } }, d2: {} } };
+    const pack = { sessions: { 'u11|d1': ['a', 'b'], 'u11|d2': ['b', 'c'], 'u11|d3': ['b'], 'u13|d1': ['b'] } };
+    const n = L.linkPackSessions(store, pack, new Set(['a', 'b']));
+    expect(n).toBe(2);
+    expect(store.u11.d1.preparation.exercises).toEqual(['a', 'b']);
+    expect(store.u11.d1.preparation.objectif).toBe('x');
+    expect(store.u11.d2.preparation.exercises).toEqual(['b']);
+    expect(L.linkPackSessions(store, pack, new Set(['a', 'b']))).toBe(0);
+  });
+
+  it('packUsage compte les séances par exo', () => {
+    const u = L.packUsage({ sessions: { x: ['a', 'b'], y: ['a'] } });
+    expect(u).toEqual({ a: 2, b: 1 });
   });
 });
 

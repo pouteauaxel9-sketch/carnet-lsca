@@ -112,7 +112,63 @@
 
   /* ── Pack d'exos (v8.59.0) ─────────────────────────────── */
 
-  function getPack() { return window.EXERCISES_PACK || { exercises: [] }; }
+  // v8.64.0 : plusieurs packs — 'u11u13' (pack rédigé) et 'axel' (exos tirés des fiches séance)
+  function getPack(key) {
+    if (key === 'axel') return window.EXERCISES_PACK_AXEL || { exercises: [] };
+    return window.EXERCISES_PACK || { exercises: [] };
+  }
+
+  // Pure (testée) : rattache les exos aux séances passées listées par le pack.
+  // Ajoute les ids (présents dans haveIds) à preparation.exercises, sans doublon.
+  // Retourne le nombre de séances modifiées.
+  function linkPackSessions(sessionsStore, pack, haveIds) {
+    let touched = 0;
+    const have = haveIds instanceof Set ? haveIds : new Set(haveIds || []);
+    Object.entries((pack && pack.sessions) || {}).forEach(([k, ids]) => {
+      const [cat, date] = k.split('|');
+      const s = sessionsStore?.[cat]?.[date];
+      if (!s || typeof s !== 'object') return;
+      if (!s.preparation || typeof s.preparation !== 'object') s.preparation = {};
+      const cur = Array.isArray(s.preparation.exercises) ? s.preparation.exercises : [];
+      const add = (ids || []).filter(id => have.has(id) && !cur.includes(id));
+      if (!add.length) return;
+      s.preparation.exercises = cur.concat(add);
+      touched++;
+    });
+    return touched;
+  }
+
+  // Nombre de séances où chaque exo du pack a été fait (→ usedCount à l'import).
+  function packUsage(pack) {
+    const n = {};
+    Object.values((pack && pack.sessions) || {}).forEach(ids => (ids || []).forEach(id => { n[id] = (n[id] || 0) + 1; }));
+    return n;
+  }
+
+  // Schémas du pack (assets/exos/*.jpg) → data URL, pour qu'ils voyagent avec l'exo (sync, PDF).
+  async function fetchPackPhotos(pack, ids) {
+    const out = {};
+    await Promise.all(((pack && pack.exercises) || []).filter(e => e.photoUrl && ids.includes(e.id)).map(async e => {
+      try {
+        const res = await fetch(e.photoUrl);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        // Type forcé : certains serveurs renvoient application/octet-stream pour les .jpg
+        const blob = new Blob([await res.arrayBuffer()], { type: 'image/jpeg' });
+        out[e.id] = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+      } catch (err) { console.warn('[pack] schéma indisponible', e.id, err); }
+    }));
+    return out;
+  }
+
+  function linkSessionsInStorage(pack) {
+    const KEY = 'cfb6_live_sessions_v1';
+    let store;
+    try { store = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return 0; }
+    const have = new Set(getStore().map(e => e && e.id));
+    const n = linkPackSessions(store, pack, have);
+    if (n) localStorage.setItem(KEY, JSON.stringify(store));
+    return n;
+  }
 
   // Pure (testée) : exos du pack absents du store (comparaison par id stable).
   function packMissing(store, pack) {
@@ -121,10 +177,12 @@
   }
 
   // Ajoute les exos manquants (copies propres) ; renvoie le nombre ajouté.
-  function importPack() {
-    const missing = packMissing(getStore(), getPack());
+  function importPack(key, photos) {
+    const pack = getPack(key);
+    const missing = packMissing(getStore(), pack);
     if (!missing.length) return 0;
     const now = new Date().toISOString();
+    const usage = packUsage(pack);
     missing.forEach(p => {
       getStore().push({
         id: p.id,
@@ -136,12 +194,12 @@
         consigne: p.consigne || '',
         variantes: p.variantes || '',
         materiel: p.materiel || '',
-        photo: null,
+        photo: (photos && photos[p.id]) || null,
         tags: (p.tags || []).slice(),
         createdAt: now,
         updatedAt: now,
-        usedCount: 0,
-        pack: getPack().version || 1,
+        usedCount: usage[p.id] || 0,
+        pack: key === 'axel' ? 'axel-' + (pack.version || 1) : (pack.version || 1),
       });
     });
     utils().schedulePersist?.(`${missing.length} exercices du pack ajoutés`);
@@ -149,11 +207,14 @@
   }
 
   function packButton() {
+    const nA = packMissing(getStore(), getPack('axel')).length;
     const n = packMissing(getStore(), getPack()).length;
-    if (!n) return '';
-    return `<button class="btn btn-ghost ex-pack-btn" type="button" data-ex-action="import-pack"
+    return (nA ? `<button class="btn btn-ghost ex-pack-btn" type="button" data-ex-action="import-pack" data-pack="axel"
+              title="Les exercices de tes fiches séance, avec leur schéma, reliés aux principes — modifiables ensuite">
+              📒 Mes fiches (${nA})</button>` : '')
+      + (n ? `<button class="btn btn-ghost ex-pack-btn" type="button" data-ex-action="import-pack"
               title="Exercices U11/U13 prêts à l'emploi, reliés aux principes FFF — modifiables ensuite">
-              📦 Pack U11/U13 (${n})</button>`;
+              📦 Pack U11/U13 (${n})</button>` : '');
   }
 
   /* ── Modal ─────────────────────────────────────────────── */
@@ -669,6 +730,24 @@
       render();
       return true;
     }
+    if (a === 'import-pack' && el.dataset.pack === 'axel') {
+      const pack = getPack('axel');
+      const missing = packMissing(getStore(), pack);
+      if (!missing.length) { toast('Tes fiches sont déjà dans ta bibliothèque'); return true; }
+      const nS = Object.keys(pack.sessions || {}).length;
+      if (!confirm(`Ajouter les ${missing.length} exercices tirés de tes fiches séance (avec leur schéma) ?
+
+Ils seront aussi rattachés aux séances passées où tu les as faits (jusqu'à ${nS} séances) : leurs principes seront renseignés automatiquement.`)) return true;
+      toast('📒 Import en cours…');
+      fetchPackPhotos(pack, missing.map(e => e.id)).then(photos => {
+        const added = importPack('axel', photos);
+        utils().flushPersist?.();
+        const linked = linkSessionsInStorage(pack);
+        toast(`📒 ${added} exercice${added > 1 ? 's' : ''} ajouté${added > 1 ? 's' : ''} · ${linked} séance${linked > 1 ? 's' : ''} rattachée${linked > 1 ? 's' : ''}`);
+        render();
+      });
+      return true;
+    }
     if (a === 'import-pack') {
       const n = packMissing(getStore(), getPack()).length;
       if (!n) { toast('Le pack est déjà dans ta bibliothèque'); return true; }
@@ -704,7 +783,7 @@ Ils sont reliés aux principes FFF et restent modifiables ou supprimables comme 
   window.ExercisesLibrary = {
     open, close, handleAction,
     getAll, getById, createExercise, updateExercise, deleteExercise, markAsUsed,
-    packMissing, importPack,
+    packMissing, importPack, linkPackSessions, packUsage,
   };
 
   // Hooks globaux
